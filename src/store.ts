@@ -522,6 +522,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     floraCache.clear();
     const { clearGeneratedTerrain } = require('./utils/terrain');
     clearGeneratedTerrain();
+    const { wildlifeEngine } = require('./utils/wildlifeEngine');
+    wildlifeEngine.reset();
     
     set({
       gameState: 'start_menu',

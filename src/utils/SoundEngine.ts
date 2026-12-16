@@ -115,28 +115,106 @@ class SoundEngine {
     noise.start(t);
   }
 
-  playWee() {
-    if (!this.ctx) return;
+  private noiseBuffer: AudioBuffer | null = null;
+  private lastOtterHopMs = 0;
+
+  private getNoiseBuffer(): AudioBuffer | null {
+    if (!this.ctx) return null;
+    if (this.noiseBuffer) return this.noiseBuffer;
+    const len = Math.floor(this.ctx.sampleRate * 0.35);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this.noiseBuffer = buf;
+    return buf;
+  }
+
+  /**
+   * Natural, grounded water-hop sound:
+   *  1. Crisp bandpass water-break splash (surface tension release)
+   *  2. Soft low-key buoyant water-burble (gentle organic lift, never cartoon whistle)
+   */
+  playRiverHop(volumeScale: number = 1.0, pitchScale: number = 1.0) {
+    if (typeof window === 'undefined' || !this.ctx || this.ctx.state !== 'running') return;
+    const vol = Math.max(0, Math.min(1, volumeScale));
+    if (vol <= 0.01) return;
+
     const t = this.ctx.currentTime;
-    
+    const noiseBuf = this.getNoiseBuffer();
+
+    // 1. Crisp water-break splash burst
+    if (noiseBuf) {
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+
+      const bandpass = this.ctx.createBiquadFilter();
+      bandpass.type = 'bandpass';
+      bandpass.Q.value = 1.6;
+      bandpass.frequency.setValueAtTime(620 * pitchScale, t);
+      bandpass.frequency.exponentialRampToValueAtTime(1350 * pitchScale, t + 0.06);
+      bandpass.frequency.exponentialRampToValueAtTime(420 * pitchScale, t + 0.2);
+
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.001, t);
+      nGain.gain.linearRampToValueAtTime(0.32 * vol, t + 0.025);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
+
+      noise.connect(bandpass);
+      bandpass.connect(nGain);
+      nGain.connect(this.ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.22);
+    }
+
+    // 2. Buoyant low-key water-burble / resonant droplet pop (grounded 190-330Hz range)
     const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    
-    osc.type = 'sine';
-    // Start high, go higher, then drop slightly
-    osc.frequency.setValueAtTime(800, t);
-    osc.frequency.exponentialRampToValueAtTime(1200, t + 0.1);
-    osc.frequency.exponentialRampToValueAtTime(1000, t + 0.3);
-    
-    gain.gain.setValueAtTime(0, t);
-    gain.gain.linearRampToValueAtTime(0.3, t + 0.05);
-    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.3);
-    
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    
+    const filter = this.ctx.createBiquadFilter();
+    const oGain = this.ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(195 * pitchScale, t);
+    osc.frequency.exponentialRampToValueAtTime(325 * pitchScale, t + 0.07);
+    osc.frequency.exponentialRampToValueAtTime(240 * pitchScale, t + 0.16);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(520 * pitchScale, t);
+
+    oGain.gain.setValueAtTime(0.001, t);
+    oGain.gain.linearRampToValueAtTime(0.16 * vol, t + 0.025);
+    oGain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+
+    osc.connect(filter);
+    filter.connect(oGain);
+    oGain.connect(this.ctx.destination);
+
     osc.start(t);
-    osc.stop(t + 0.3);
+    osc.stop(t + 0.18);
+  }
+
+  /**
+   * Softened, distance-attenuated water-hop variation for playful river otters.
+   */
+  playOtterHop(distance: number) {
+    if (typeof window === 'undefined' || !this.ctx || this.ctx.state !== 'running') return;
+    const now = Date.now();
+    if (now - this.lastOtterHopMs < 450) return;
+
+    const maxHearDist = 35;
+    if (distance >= maxHearDist) return;
+    const atten = Math.max(0, 1 - distance / maxHearDist);
+    // Quadratic rolloff for gentle spatial presence
+    const vol = atten * atten * 0.48;
+    if (vol <= 0.02) return;
+
+    this.lastOtterHopMs = now;
+    this.playRiverHop(vol, 1.12);
+  }
+
+  /** Backwards-compatible alias delegating to the natural river-hop sound. */
+  playWee() {
+    this.playRiverHop(1.0, 1.0);
   }
 }
 

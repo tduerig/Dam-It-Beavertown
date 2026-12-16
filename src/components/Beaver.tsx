@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useKeyboard } from '../utils/useKeyboard';
@@ -89,6 +89,14 @@ export function Beaver() {
   // Cached spatial hash for block collision — rebuilt only when blocks change
   const blockHashRef = useRef<Map<number, any[]>>(new Map());
   const lastBlocksRef = useRef<any[] | null>(null);
+
+  // Sync initial 3D position from store (supports saved games & zone inspection)
+  useEffect(() => {
+    if (groupRef.current) {
+      const [px, py, pz] = useGameStore.getState().playerPosition;
+      groupRef.current.position.set(px, py, pz);
+    }
+  }, []);
 
   useFrame((state, delta) => {
     const { gameState } = useGameStore.getState();
@@ -243,7 +251,7 @@ export function Beaver() {
       if (inWater) {
         const now = Date.now();
         if (now - lastWeeTime.current > 1000) {
-          soundEngine.playWee();
+          soundEngine.playRiverHop();
           lastWeeTime.current = now;
         }
       }
@@ -408,7 +416,7 @@ export function Beaver() {
        if (waterSpeedSq > 0.2) {
          const now = Date.now();
          if (now - lastWeeTime.current > 2000) {
-           soundEngine.playWee();
+           soundEngine.playRiverHop(0.75);
            lastWeeTime.current = now;
          }
        }

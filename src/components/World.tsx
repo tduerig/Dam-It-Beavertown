@@ -10,6 +10,7 @@ import { GlobalTrees } from './GlobalTrees';
 import { Particles } from './Particles';
 import { getRenderConfig } from '../utils/qualityTier';
 import { MinimapHUD } from './MinimapHUD';
+import { WildlifeRenderer } from './WildlifeRenderer';
 
 export function World() {
   // Only re-render chunks when the player crosses a 40-meter threshold boundary natively
@@ -42,6 +43,7 @@ export function World() {
       <GlobalTrees />
       {chunks}
       <GlobalFlora />
+      <WildlifeRenderer />
       <DraggableLogs />
       <Particles />
       <MinimapHUD />
