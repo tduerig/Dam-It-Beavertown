@@ -50,10 +50,10 @@ export function reportWildlifeTickCost(ms: number) {
  */
 export function PerfProbe() {
   const { gl } = useThree();
-  const lastTime = useRef(performance.now());
+  const lastTime = useRef(typeof performance !== 'undefined' ? performance.now() : Date.now());
 
   useFrame(() => {
-    const now = performance.now();
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const dt = now - lastTime.current;
     lastTime.current = now;
 
@@ -64,14 +64,15 @@ export function PerfProbe() {
       if (_sampleCount < FPS_BUFFER_SIZE) _sampleCount++;
     }
 
-    // Rolling average FPS
+    // Rolling average FPS (guard division by zero)
     let sum = 0;
     const n = _sampleCount || 1;
     for (let i = 0; i < n; i++) sum += _frameTimes[i];
-    _fps = Math.round(1000 / (sum / n));
+    const avgMs = sum / n;
+    _fps = avgMs > 0 ? Math.round(1000 / avgMs) : 60;
 
-    _drawCalls = gl.info.render.calls;
-    _triangles = gl.info.render.triangles;
+    _drawCalls = gl?.info?.render?.calls ?? 0;
+    _triangles = gl?.info?.render?.triangles ?? 0;
   });
 
   return null;
@@ -119,7 +120,7 @@ export function PerfOverlayUI() {
       setWaterTick(+_waterTickMs.toFixed(1));
       setWildlifeTick(+_wildlifeTickMs.toFixed(2));
 
-      if (Platform.OS === 'web' && (performance as any).memory) {
+      if (Platform.OS === 'web' && typeof performance !== 'undefined' && (performance as any).memory) {
         setHeap(Math.round((performance as any).memory.usedJSHeapSize / 1048576));
       }
     }, 200); // 5Hz update to avoid overhead
@@ -142,7 +143,7 @@ export function PerfOverlayUI() {
       {heap > 0 && <Text style={styles.metric}>Heap: {heap}MB</Text>}
       <Text style={styles.dim}>Logs:{logs} Blk:{blocks}</Text>
       <Text style={styles.dim}>
-        S:{quality.simulation[0].toUpperCase()} G:{quality.graphics[0].toUpperCase()} R:{quality.rendering[0].toUpperCase()}
+        S:{(quality?.simulation?.[0] ?? 'h').toUpperCase()} G:{(quality?.graphics?.[0] ?? 'h').toUpperCase()} R:{(quality?.rendering?.[0] ?? 'h').toUpperCase()}
       </Text>
     </View>
   );

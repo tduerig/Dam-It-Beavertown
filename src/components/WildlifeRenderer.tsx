@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useGameStore } from '../store';
 import { CHUNK_SIZE } from '../utils/terrain';
-import { getSimConfig, getRenderConfig, createMaterial } from '../utils/qualityTier';
+import { waterEngine } from '../utils/WaterEngine';
+import { getSimConfig, getGraphicsConfig, getRenderConfig, createMaterial, updateCachedConfigs } from '../utils/qualityTier';
 import { wildlifeEngine, WildlifeEntity } from '../utils/wildlifeEngine';
 import { SPECIES_CONFIGS, WILDLIFE_POOL_CAPS } from '../utils/wildlifeConfig';
 import { soundEngine } from '../utils/SoundEngine';
@@ -28,6 +29,9 @@ const _frustum = new THREE.Frustum();
 const _projScreenMatrix = new THREE.Matrix4();
 const _sphere = new THREE.Sphere(new THREE.Vector3(), 2.0);
 const _hiddenMatrix = new THREE.Matrix4().makeTranslation(0, -1000, 0).scale(new THREE.Vector3(0, 0, 0));
+const _up = new THREE.Vector3(0, 1, 0);
+const _normal = new THREE.Vector3(0, 1, 0);
+const _quat = new THREE.Quaternion();
 
 const MAX_SPLASH_RINGS = 24;
 
@@ -36,6 +40,10 @@ interface SplashRing {
   x: number;
   y: number;
   z: number;
+  qx: number;
+  qy: number;
+  qz: number;
+  qw: number;
   age: number;
   maxAge: number;
   maxRadius: number;
@@ -168,8 +176,8 @@ function buildFishGeometry(): THREE.BufferGeometry {
   return mergeColoredParts([
     // LifeSim minnow streamlined silver-cyan body
     { geo: new THREE.OctahedronGeometry(0.28, 0), color: pal.primary, scale: [0.55, 0.78, 1.95] },
-    // Pale silver dorsal highlight
-    { geo: new THREE.BoxGeometry(0.12, 0.14, 0.42), color: pal.secondary, pos: [0, 0.12, 0.1] },
+    // Sleek swept-back low-poly dorsal fin (6 tris, replaces chunky white box)
+    { geo: new THREE.ConeGeometry(0.11, 0.24, 3), color: pal.accent, pos: [0, 0.21, -0.02], rot: [-0.55, 0, 0], scale: [0.22, 1.0, 1.1] },
     // Teal forked tail fin
     { geo: new THREE.ConeGeometry(0.22, 0.35, 3), color: pal.accent, pos: [0, 0, -0.58], rot: [Math.PI / 2, 0, 0], scale: [0.35, 1.0, 1.0] },
   ]);
@@ -276,8 +284,11 @@ function updateSpeciesInstances(
   if (visible === 0 && prevCounts[key] === 0) return;
 
   mesh.count = visible;
+  mesh.visible = visible > 0;
   prevCounts[key] = visible;
-  mesh.instanceMatrix.needsUpdate = true;
+  if (visible > 0) {
+    mesh.instanceMatrix.needsUpdate = true;
+  }
 }
 
 export function WildlifeRenderer() {
@@ -289,7 +300,11 @@ export function WildlifeRenderer() {
   const otterRef = useRef<THREE.InstancedMesh>(null);
   const splashRef = useRef<THREE.InstancedMesh>(null);
 
+  const simQuality = useGameStore(state => state.settings.quality.simulation);
   const lastStampRef = useRef(-1);
+  const lastCamPosRef = useRef(new THREE.Vector3(Infinity, Infinity, Infinity));
+  const lastCamQuatRef = useRef(new THREE.Quaternion(0, 0, 0, 1));
+  const mountedRef = useRef(true);
   const prevCountsRef = useRef<Record<string, number>>({
     bear: -1,
     orca: -1,
@@ -307,6 +322,10 @@ export function WildlifeRenderer() {
       x: 0,
       y: 0,
       z: 0,
+      qx: 0,
+      qy: 0,
+      qz: 0,
+      qw: 1,
       age: 0,
       maxAge: 0.65,
       maxRadius: 1.5,
@@ -337,64 +356,107 @@ export function WildlifeRenderer() {
       turtleGeo: buildTurtleGeometry(),
       otterGeo: buildOtterGeometry(),
       splashGeo: sGeo,
-      wildlifeMat: createMaterial({ vertexColors: true, roughness: 0.75 }),
+      wildlifeMat: createMaterial(
+        getGraphicsConfig().usePhysicalWaterMat
+          ? { vertexColors: true, roughness: 0.75 }
+          : { vertexColors: true }
+      ),
       splashMat: createMaterial({
         color: '#E0F2FE',
         transparent: true,
-        opacity: 0.68,
-        side: THREE.DoubleSide,
+        opacity: 0.55,
+        depthTest: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+        side: THREE.FrontSide,
       }),
     };
   }, []);
 
-  // Dispose geometries & materials cleanly on unmount
+  // Initialize all InstancedMesh counts to 0 and hidden immediately on mount to prevent origin flash
+  useLayoutEffect(() => {
+    const meshes = [
+      bearRef.current,
+      orcaRef.current,
+      fishRef.current,
+      frogRef.current,
+      turtleRef.current,
+      otterRef.current,
+      splashRef.current,
+    ];
+    for (let i = 0; i < meshes.length; i++) {
+      if (meshes[i]) {
+        meshes[i]!.count = 0;
+        meshes[i]!.visible = false;
+      }
+    }
+  }, []);
+
+  // StrictMode-safe disposal: only dispose GPU buffers on true unmount
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      bearGeo.dispose();
-      orcaGeo.dispose();
-      fishGeo.dispose();
-      frogGeo.dispose();
-      turtleGeo.dispose();
-      otterGeo.dispose();
-      splashGeo.dispose();
-      wildlifeMat.dispose();
-      splashMat.dispose();
+      mountedRef.current = false;
+      queueMicrotask(() => {
+        if (!mountedRef.current) {
+          bearGeo.dispose();
+          orcaGeo.dispose();
+          fishGeo.dispose();
+          frogGeo.dispose();
+          turtleGeo.dispose();
+          otterGeo.dispose();
+          splashGeo.dispose();
+          wildlifeMat.dispose();
+          splashMat.dispose();
+        }
+      });
     };
   }, [bearGeo, orcaGeo, fishGeo, frogGeo, turtleGeo, otterGeo, splashGeo, wildlifeMat, splashMat]);
 
-  // Decoupled Fixed-TPS Wildlife Simulation Loop (with AP-6 isUpdating re-entrancy guard)
+  // Decoupled Fixed-TPS Wildlife Simulation Loop (15 TPS on Low/Med to avoid WaterRenderer 30 TPS collisions on Android)
   useEffect(() => {
-    const simConfig = getSimConfig();
-    const tickMs = 1000 / simConfig.physicsTPS;
+    updateCachedConfigs(useGameStore.getState().settings.quality);
+    const wildlifeTPS = simQuality === 'high' ? 30 : 15;
+    const tickMs = 1000 / wildlifeTPS;
     let isUpdating = false;
+    wildlifeEngine.setSimQuality(simQuality);
 
-    const interval = setInterval(() => {
-      const state = useGameStore.getState();
-      if (state.gameState !== 'playing') return;
-      if (isUpdating) return;
-      isUpdating = true;
+    let interval: ReturnType<typeof setInterval> | null = null;
+    // Stagger interval start by 16ms so wildlife ticks don't collide with WaterRenderer's tick frame
+    const staggerTimer = setTimeout(() => {
+      interval = setInterval(() => {
+        const state = useGameStore.getState();
+        if (state.gameState !== 'playing') return;
+        if (isUpdating) return;
+        isUpdating = true;
 
-      try {
-        wildlifeEngine.setSimQuality(state.settings.quality.simulation);
-        const dt = Math.min(1.0 / simConfig.physicsTPS, 0.05);
-        wildlifeEngine.tick(
-          state.playerPosition[0],
-          state.playerPosition[1],
-          state.playerPosition[2],
-          dt
-        );
-        reportWildlifeTickCost(wildlifeEngine.lastTickMs);
-      } finally {
-        isUpdating = false;
-      }
-    }, tickMs);
+        try {
+          wildlifeEngine.setSimQuality(state.settings.quality.simulation);
+          const dt = Math.min(1.0 / wildlifeTPS, 0.05);
+          wildlifeEngine.tick(
+            state.playerPosition[0],
+            state.playerPosition[1],
+            state.playerPosition[2],
+            dt
+          );
+          reportWildlifeTickCost(wildlifeEngine.lastTickMs);
+        } finally {
+          isUpdating = false;
+        }
+      }, tickMs);
+    }, 16);
 
-    return () => clearInterval(interval);
-  }, []);
+    return () => {
+      clearTimeout(staggerTimer);
+      if (interval !== null) clearInterval(interval);
+    };
+  }, [simQuality]);
 
   useFrame((state, delta) => {
     const gState = useGameStore.getState();
-    if (gState.gameState !== 'playing') return;
+    if (gState.gameState !== 'playing' || !state.camera || !gState.playerPosition) return;
 
     const dt = Math.min(delta, 0.05);
     const playerPos = gState.playerPosition;
@@ -412,8 +474,27 @@ export function WildlifeRenderer() {
         if (!ring.active) {
           ring.active = true;
           ring.x = ev.x;
-          ring.y = ev.y + 0.06;
+          // Sample live water surface & slope normal ONCE on spawn (avoids 5x/ring/frame at 60Hz!)
+          const liveSurf = waterEngine.getSurfaceHeight(ev.x, ev.z);
+          // Anchor at RenderY + 0.02 (strictly below lilypads at surfaceH so lilypads occlude rings)
+          ring.y = (liveSurf > -50 ? liveSurf : ev.y) - 0.08;
           ring.z = ev.z;
+          const hL = waterEngine.getSurfaceHeight(ev.x - 1, ev.z);
+          const hR = waterEngine.getSurfaceHeight(ev.x + 1, ev.z);
+          const hD = waterEngine.getSurfaceHeight(ev.x, ev.z - 1);
+          const hU = waterEngine.getSurfaceHeight(ev.x, ev.z + 1);
+          if (liveSurf > -50 && hL > -50 && hR > -50 && hD > -50 && hU > -50) {
+            const sx = Math.max(-0.5, Math.min(0.5, (hL - hR) * 0.5));
+            const sz = Math.max(-0.5, Math.min(0.5, (hD - hU) * 0.5));
+            _normal.set(sx, 1, sz).normalize();
+            _quat.setFromUnitVectors(_up, _normal);
+          } else {
+            _quat.identity();
+          }
+          ring.qx = _quat.x;
+          ring.qy = _quat.y;
+          ring.qz = _quat.z;
+          ring.qw = _quat.w;
           ring.age = 0;
           ring.maxAge = ev.type === 'orca_breach' ? 1.1 : 0.65;
           ring.maxRadius = ev.type === 'orca_breach' ? 4.2 : (ev.type === 'otter_hop' ? 1.9 : 1.1);
@@ -441,24 +522,36 @@ export function WildlifeRenderer() {
     );
     _frustum.setFromProjectionMatrix(_projScreenMatrix);
 
-    const viewDist = (getRenderConfig().chunkViewDistance + 1.5) * CHUNK_SIZE;
+    // Clamp viewDist to fogFar + 12 so Android default (fogFar=50m) culls at 62m instead of 140m
+    const viewDist = Math.min(
+      (getRenderConfig().chunkViewDistance + 1.5) * CHUNK_SIZE,
+      getGraphicsConfig().fogFar + 12
+    );
     const viewDistSq = viewDist * viewDist;
     const prevCounts = prevCountsRef.current;
 
-    // Update species matrices when sim stamp changed or camera moved
+    // Dirty-flag GPU upload (AP-3): rebuild only when sim ticked or camera moved >= 0.5m / rotated >= 2.5 deg
     const stampChanged = lastStampRef.current !== wildlifeEngine.renderStamp;
-    if (stampChanged) {
+    const camPos = state.camera.position;
+    const camQuat = state.camera.quaternion;
+    const cameraMoved =
+      lastCamPosRef.current.distanceToSquared(camPos) > 0.25 ||
+      Math.abs(lastCamQuatRef.current.dot(camQuat)) < 0.999;
+
+    if (stampChanged || cameraMoved) {
       lastStampRef.current = wildlifeEngine.renderStamp;
+      lastCamPosRef.current.copy(camPos);
+      lastCamQuatRef.current.copy(camQuat);
+
+      updateSpeciesInstances(bearRef.current, wildlifeEngine.bears, SPECIES_CONFIGS.bear.radius, playerX, playerZ, viewDistSq, prevCounts, 'bear');
+      updateSpeciesInstances(orcaRef.current, wildlifeEngine.orcas, SPECIES_CONFIGS.orca.radius, playerX, playerZ, viewDistSq, prevCounts, 'orca');
+      updateSpeciesInstances(fishRef.current, wildlifeEngine.fish, SPECIES_CONFIGS.fish.radius, playerX, playerZ, viewDistSq, prevCounts, 'fish');
+      updateSpeciesInstances(frogRef.current, wildlifeEngine.frogs, SPECIES_CONFIGS.frog.radius, playerX, playerZ, viewDistSq, prevCounts, 'frog');
+      updateSpeciesInstances(turtleRef.current, wildlifeEngine.turtles, SPECIES_CONFIGS.turtle.radius, playerX, playerZ, viewDistSq, prevCounts, 'turtle');
+      updateSpeciesInstances(otterRef.current, wildlifeEngine.otters, SPECIES_CONFIGS.otter.radius, playerX, playerZ, viewDistSq, prevCounts, 'otter');
     }
 
-    updateSpeciesInstances(bearRef.current, wildlifeEngine.bears, SPECIES_CONFIGS.bear.radius, playerX, playerZ, viewDistSq, prevCounts, 'bear');
-    updateSpeciesInstances(orcaRef.current, wildlifeEngine.orcas, SPECIES_CONFIGS.orca.radius, playerX, playerZ, viewDistSq, prevCounts, 'orca');
-    updateSpeciesInstances(fishRef.current, wildlifeEngine.fish, SPECIES_CONFIGS.fish.radius, playerX, playerZ, viewDistSq, prevCounts, 'fish');
-    updateSpeciesInstances(frogRef.current, wildlifeEngine.frogs, SPECIES_CONFIGS.frog.radius, playerX, playerZ, viewDistSq, prevCounts, 'frog');
-    updateSpeciesInstances(turtleRef.current, wildlifeEngine.turtles, SPECIES_CONFIGS.turtle.radius, playerX, playerZ, viewDistSq, prevCounts, 'turtle');
-    updateSpeciesInstances(otterRef.current, wildlifeEngine.otters, SPECIES_CONFIGS.otter.radius, playerX, playerZ, viewDistSq, prevCounts, 'otter');
-
-    // Update splash wake rings
+    // Update splash wake rings (distance + frustum culled BEFORE matrix work, cached spawn normal)
     if (splashRef.current) {
       let visSplash = 0;
       for (let i = 0; i < MAX_SPLASH_RINGS; i++) {
@@ -469,10 +562,21 @@ export function WildlifeRenderer() {
           ring.active = false;
           continue;
         }
+        const dx = ring.x - playerX;
+        const dz = ring.z - playerZ;
+        if (dx * dx + dz * dz > viewDistSq) continue;
+
         const t = ring.age / ring.maxAge;
-        const scale = 0.3 + t * ring.maxRadius;
+        // Expand rapidly then smoothly taper down in final 25% so rings never pop abruptly
+        const fadeTaper = t > 0.75 ? Math.max(0.05, (1.0 - t) * 4.0) : 1.0;
+        const scale = (0.3 + t * ring.maxRadius) * fadeTaper;
+
+        _sphere.center.set(ring.x, ring.y, ring.z);
+        _sphere.radius = scale * 1.2;
+        if (!_frustum.intersectsSphere(_sphere)) continue;
+
         _dummy.position.set(ring.x, ring.y, ring.z);
-        _dummy.rotation.set(0, 0, 0);
+        _dummy.quaternion.set(ring.qx, ring.qy, ring.qz, ring.qw);
         _dummy.scale.set(scale, 1, scale);
         _dummy.updateMatrix();
         splashRef.current.setMatrixAt(visSplash, _dummy.matrix);
@@ -484,8 +588,11 @@ export function WildlifeRenderer() {
           splashRef.current.setMatrixAt(0, _hiddenMatrix);
         }
         splashRef.current.count = visSplash;
+        splashRef.current.visible = visSplash > 0;
         prevCounts.splash = visSplash;
-        splashRef.current.instanceMatrix.needsUpdate = true;
+        if (visSplash > 0) {
+          splashRef.current.instanceMatrix.needsUpdate = true;
+        }
       }
     }
   });
@@ -498,7 +605,7 @@ export function WildlifeRenderer() {
       <instancedMesh ref={frogRef} args={[frogGeo, wildlifeMat, WILDLIFE_POOL_CAPS.frog]} frustumCulled={false} />
       <instancedMesh ref={turtleRef} args={[turtleGeo, wildlifeMat, WILDLIFE_POOL_CAPS.turtle]} frustumCulled={false} />
       <instancedMesh ref={otterRef} args={[otterGeo, wildlifeMat, WILDLIFE_POOL_CAPS.otter]} frustumCulled={false} />
-      <instancedMesh ref={splashRef} args={[splashGeo, splashMat, MAX_SPLASH_RINGS]} frustumCulled={false} />
+      <instancedMesh ref={splashRef} args={[splashGeo, splashMat, MAX_SPLASH_RINGS]} frustumCulled={false} renderOrder={0} />
     </group>
   );
 }

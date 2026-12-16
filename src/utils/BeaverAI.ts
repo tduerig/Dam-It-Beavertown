@@ -33,6 +33,8 @@ export class BeaverAI {
   channelsDug = 0;  // Track how many lateral channels the beaver has dug
   damsBuilt = 0;
   lastDamBuildCount = 0;
+  lastDamMudPatted = 0;
+  baselineWaterSurface: number | null = null;
   
   lastThinkTime = 0;
   comboTimer = 0;
@@ -70,13 +72,47 @@ export class BeaverAI {
       gameStore.playerPosition[2]
     );
 
+    if (gameStore.stats.mudPatted < this.lastDamMudPatted) {
+      // Fresh session / sim reset detected
+      this.damTargetZ = null;
+      this.damsBuilt = 0;
+      this.channelsDug = 0;
+      this.lastDamBuildCount = 0;
+      this.lastDamMudPatted = 0;
+      this.baselineWaterSurface = null;
+    }
+
     if (this.damTargetZ === null) {
       this.damTargetZ = pos.z + 5; // Initial dam site
+      this.lastDamMudPatted = gameStore.stats.mudPatted;
+      this.baselineWaterSurface = null;
     }
     const damZ = this.damTargetZ;
     const riverX = getRiverCenter(damZ);
     const buildCount = gameStore.stats.treesDowned + gameStore.stats.sticksPlaced + gameStore.stats.mudPatted;
+    const mudAtCurrentDam = gameStore.stats.mudPatted - this.lastDamMudPatted;
     
+    // Record untouched baseline water elevation upstream of this dam site, then watch for real water-level rise
+    const pondCheckZ = damZ - 8;
+    const pondCenterX = getRiverCenter(pondCheckZ);
+    const upstreamWaterSurf = waterEng.getSurfaceHeight(pondCenterX, pondCheckZ);
+    const upstreamPondDepth = waterEng.getWaterDepth(pondCenterX, pondCheckZ);
+    const upstreamVel = waterEng.getVelocity(pondCenterX, pondCheckZ);
+    const upstreamSpeedSq = upstreamVel.x * upstreamVel.x + upstreamVel.z * upstreamVel.z;
+    if (this.baselineWaterSurface === null && upstreamWaterSurf > -50) {
+      this.baselineWaterSurface = upstreamWaterSurf;
+    }
+    const waterRise =
+      this.baselineWaterSurface !== null && upstreamWaterSurf > -50
+        ? upstreamWaterSurf - this.baselineWaterSurface
+        : 0;
+    const hasBuiltSubstantialDam = mudAtCurrentDam >= 25;
+    const isPondHealthy =
+      hasBuiltSubstantialDam &&
+      (waterRise >= 0.45 || (upstreamPondDepth >= 1.8 && upstreamSpeedSq < 0.8 && mudAtCurrentDam >= 45));
+    // Leave a natural 2.5m spillway notch once dam foundation is laid so downstream flow keeps feeding valley ponds
+    const spillwayX = riverX + 2.5;
+
     // Actively seek water leaks (flow/depth) to determine the next construction point!
     let worstX = riverX;
     let worstScore = -1;
@@ -86,6 +122,9 @@ export class BeaverAI {
     let activeLeaks = 0;
     
     for (let x = riverX - searchWidth; x <= riverX + searchWidth; x += 1.5) {
+        // Preserve natural spillway notch once dam foundation is established
+        if (mudAtCurrentDam >= 18 && Math.abs(x - spillwayX) < 1.35) continue;
+
         const depth = waterEng.getWaterDepth(x, damZ);
         const vel = waterEng.getVelocity(x, damZ);
         const speed = Math.sqrt(vel.x**2 + vel.z**2);
@@ -102,9 +141,10 @@ export class BeaverAI {
         }
     }
     
-    // If there are basically no leaks, this dam is solidly above water level!
-    // Signal the migration logic below instead of building a miles-high wall.
-    const isDamSealed = activeLeaks === 0 && worstScore < 0.25;
+    // Dam is complete ONLY after substantial construction AND either sealed or real upstream water rise
+    const isDamSealed = (hasBuiltSubstantialDam && activeLeaks === 0 && worstScore < 0.25) || isPondHealthy;
+    // Never stack >2 terraced dams or build closer than z=-25 (keeps upstream water source unchoked!)
+    const canBuildMoreDams = this.damsBuilt < 2 && damZ > -25;
 
     if (isDamSealed) {
         // Just target the center, but the IDLE state will intercept this and migrate!
@@ -151,16 +191,28 @@ export class BeaverAI {
              if (freeLog) {
                  this.targetId = freeLog.id;
                  this.transition('FIND_LOG', now, 'Found a loose log.');
+             } else if (isDamSealed && buildCount > this.lastDamBuildCount + 5) {
+                 if (canBuildMoreDams) {
+                     // Terraced dam spacing (25m) while staying well downstream of source inlet (z >= -25)
+                     this.damTargetZ = Math.max(-25, this.damTargetZ! - 25);
+                     this.channelsDug = 0;
+                     this.lastDamBuildCount = buildCount;
+                     this.lastDamMudPatted = gameStore.stats.mudPatted;
+                     this.baselineWaterSurface = null;
+                     this.damsBuilt++;
+                     this.transition('EXPLORE', now, `Migrating upstream! Dam #${this.damsBuilt} pond healthy.`);
+                 } else {
+                     // All terraced ponds are healthy — forage, play, and patrol instead of choking the river!
+                     this.macroStep = 0;
+                     this.transition(Math.random() < 0.5 ? 'PLAY' : 'EXPLORE', now, 'Ponds healthy! Patrolling territory.');
+                 }
+             } else if (isDamSealed) {
+                 // Pond is already deep & calm — don't over-fortify into a dry wall
+                 this.macroStep = 0;
+                 this.transition(Math.random() < 0.5 ? 'PLAY' : 'EXPLORE', now, 'Pond level steady. Relaxing!');
              } else if (gameStore.inventory.sticks > 4) {
                  this.macroStep = 0;
                  this.transition('FORTIFY_DAM', now, 'Got sticks, packing dam!');
-             } else if (isDamSealed && buildCount > this.lastDamBuildCount + 5) {
-                 // Dam is completely sealed and above water level! 
-                 this.damTargetZ! -= 15; // Move upstream 15 meters for the next dam
-                 this.channelsDug = 0;
-                 this.lastDamBuildCount = buildCount;
-                 this.damsBuilt++;
-                 this.transition('EXPLORE', now, `Migrating upstream! Dam #${this.damsBuilt} successfully sealed.`);
              } else if (buildCount > 8 && this.channelsDug < 4 && Math.random() < 0.2) {
                  // Occasionally dig side channels to spread the water if dam is getting robust
                  this.macroStep = 0;
@@ -344,6 +396,10 @@ export class BeaverAI {
         } break;
 
       case 'FORTIFY_DAM': {
+            if (isDamSealed) {
+                this.transition('IDLE', now, 'Pond already impounded; keeping spillway open.');
+                break;
+            }
             if (gameStore.inventory.mud < 4) {
                 this.macroStep = 0;
                 this.transition('GATHER_MUD', now, 'Need mud! Fetching...');

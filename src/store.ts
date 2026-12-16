@@ -449,6 +449,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         deserializeOffsets(terrainData || {});
         woodEngine.deserialize(treeData || {});
         deserializeMud(mudData || {});
+        const { wildlifeEngine } = require('./utils/wildlifeEngine');
+        wildlifeEngine.reset();
         const defaultState = {
           inventory: { sticks: 0, mud: 0 },
           stats: {

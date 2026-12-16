@@ -178,4 +178,193 @@ describe('WildlifeEngine — Elevation Zones, Pond Hydrology & Otter Predation',
     // Hard regression gate: wildlife sim tick must be strictly < 2.0ms/tick
     expect(perTickMs).toBeLessThan(2.0);
   });
+
+  it('keeps fish strictly in water and blocks them from swimming onto dry banks or dams', () => {
+    // Narrow 6m-wide wet channel (|x| <= 3) bounded by dry banks/dams (depth = 0)
+    const channelWorld: WildlifeWorldQuery = {
+      getTerrainHeight: (x: number, _z: number) => (Math.abs(x) <= 3 ? 0 : 2.0),
+      getRiverCenter: () => 0,
+      getRiverWidth: () => 3,
+      getWaterDepth: (x: number, _z: number) => (Math.abs(x) <= 3 ? 1.5 : 0),
+      getSurfaceHeight: (x: number, _z: number) => (Math.abs(x) <= 3 ? 1.5 : -100),
+      getWaterSpeedSq: () => 0.05, // calm water -> blocked, no spillover jump
+      getAllFloraChunks: () => [],
+    };
+    const engine = new WildlifeEngine(channelWorld);
+    engine.setSimQuality('medium');
+    engine.reset(2025);
+
+    // Force all active fish inside the channel and run 240 ticks
+    engine.tick(0, 0, 50, 1 / 30);
+    for (const f of engine.fish) {
+      if (!f.active) continue;
+      f.x = 0;
+      f.z = 0;
+      f.vx = 4.0; // drive straight into the right dry bank/dam
+      f.vz = 0;
+      f.state = 'school';
+    }
+
+    for (let t = 0; t < 240; t++) {
+      engine.tick(0, 0, 80, 1 / 30);
+      engine.clearEvents();
+      for (const f of engine.fish) {
+        if (!f.active) continue;
+        // Must never swim onto dry bank (|x| <= 3.05 tolerance)
+        expect(Math.abs(f.x)).toBeLessThanOrEqual(3.05);
+      }
+    }
+    assertAllFinite(engine.fish);
+  });
+
+  it('launches fish into a parabolic jump arc at a spillover / dam-lip crest with flow', () => {
+    // Wet pond for z <= 5, dam lip at 5 < z < 7 (dry), deep tailwater for z >= 7
+    const damSpillWorld: WildlifeWorldQuery = {
+      getTerrainHeight: (_x: number, z: number) => (z < 5 ? 2.0 : z < 7 ? 2.6 : 0.0),
+      getRiverCenter: () => 0,
+      getRiverWidth: () => 8,
+      getWaterDepth: (_x: number, z: number) => (z <= 5 ? 1.2 : z >= 7 ? 1.8 : 0),
+      getSurfaceHeight: (_x: number, z: number) => (z <= 5 ? 3.2 : z >= 7 ? 1.8 : -100),
+      getWaterSpeedSq: () => 1.5, // brisk spillover flow behind the crest
+      getAllFloraChunks: () => [],
+    };
+    const engine = new WildlifeEngine(damSpillWorld);
+    engine.setSimQuality('low');
+    engine.reset(303);
+    engine.tick(0, 0, -50, 1 / 30);
+
+    // Aim active fish directly at the spillover crest
+    for (const f of engine.fish) {
+      if (!f.active) continue;
+      f.x = 0;
+      f.z = 4.4;
+      f.vx = 0;
+      f.vz = 3.5;
+      f.cooldown = 0;
+      f.state = 'flee';
+    }
+
+    let sawJumpState = false;
+    for (let t = 0; t < 60; t++) {
+      engine.tick(0, 0, -50, 1 / 30);
+      if (engine.fish.some(f => f.active && f.state === 'jump')) {
+        sawJumpState = true;
+      }
+      engine.clearEvents();
+    }
+
+    expect(sawJumpState).toBe(true);
+    expect(engine.fishJumpCount).toBeGreaterThan(0);
+    assertAllFinite(engine.fish);
+  });
+
+  it('rolls stranded fish downhill like logs with changing roll angle into water', () => {
+    // Dry hill sloping downward toward x = 0 (terrainY = |x| * 0.6), wet river at |x| <= 2
+    const hillWorld: WildlifeWorldQuery = {
+      getTerrainHeight: (x: number, _z: number) => Math.abs(x) * 0.6,
+      getRiverCenter: () => 0,
+      getRiverWidth: () => 2,
+      getWaterDepth: (x: number, _z: number) => (Math.abs(x) <= 2 ? 1.5 : 0),
+      getSurfaceHeight: (x: number, _z: number) => (Math.abs(x) <= 2 ? 2.0 : -100),
+      getWaterSpeedSq: () => 0.1,
+      getAllFloraChunks: () => [],
+    };
+    const engine = new WildlifeEngine(hillWorld);
+    engine.setSimQuality('low');
+    engine.reset(404);
+    engine.tick(0, 0, 80, 1 / 30);
+
+    // Place fish #0 stranded high on the dry right hill slope (x = 8)
+    const fish = engine.fish[0];
+    fish.active = true;
+    fish.x = 8.0;
+    fish.z = 0.0;
+    fish.y = hillWorld.getTerrainHeight(8.0, 0.0) + 0.14;
+    fish.vx = 0;
+    fish.vz = 0;
+    fish.roll = 0;
+    fish.state = 'school';
+
+    const initialX = fish.x;
+    let sawStranded = false;
+    let maxRollDelta = 0;
+    let reachedWater = false;
+
+    for (let t = 0; t < 180; t++) {
+      engine.tick(0, 0, 80, 1 / 30);
+      engine.clearEvents();
+      if (fish.state === 'stranded') {
+        sawStranded = true;
+        maxRollDelta = Math.max(maxRollDelta, Math.abs(fish.roll));
+        // Must roll downhill (decreasing x), never swim uphill
+        expect(fish.x).toBeLessThanOrEqual(initialX + 0.01);
+      }
+      if (Math.abs(fish.x) <= 2.0 && fish.state === 'school') {
+        reachedWater = true;
+        break;
+      }
+    }
+
+    expect(sawStranded).toBe(true);
+    expect(maxRollDelta).toBeGreaterThan(2.0); // visibly spun like a rolling log
+    expect(reachedWater).toBe(true);
+    assertAllFinite(engine.fish);
+  });
+
+  it('emits splash events strictly at live waterY and never on dry land', () => {
+    // Wet river at |x| <= 4 (waterY = 1.5), dry banks for |x| > 4 (depth = 0)
+    const mixedWorld: WildlifeWorldQuery = {
+      getTerrainHeight: (x: number, _z: number) => (Math.abs(x) <= 4 ? 0.0 : 3.0),
+      getRiverCenter: () => 0,
+      getRiverWidth: () => 4,
+      getWaterDepth: (x: number, _z: number) => (Math.abs(x) <= 4 ? 1.5 : 0.0),
+      getSurfaceHeight: (x: number, _z: number) => (Math.abs(x) <= 4 ? 1.5 : -100),
+      getWaterSpeedSq: () => 0.2,
+      getAllFloraChunks: () => [[
+        { id: 'l1', type: 'lily', position: [0, 1.5, 0] as [number, number, number] },
+        { id: 'l2', type: 'lily', position: [2, 1.5, 3] as [number, number, number] },
+      ]],
+    };
+    const engine = new WildlifeEngine(mixedWorld);
+    engine.setSimQuality('high');
+    engine.reset(505);
+
+    // 1. Verify active river/pond splashes never exceed waterY + 0.05 and always occur in water
+    let splashChecked = 0;
+    for (let t = 0; t < 300; t++) {
+      engine.tick(0, 1.5, 0, 1 / 30);
+      const { items, count } = engine.getEvents();
+      for (let i = 0; i < count; i++) {
+        const ev = items[i];
+        if (ev.type === 'orca_breach') continue;
+        const depth = mixedWorld.getWaterDepth(ev.x, ev.z);
+        const waterY = engine.getLiveWaterHeight(ev.x, ev.z);
+        expect(depth).toBeGreaterThanOrEqual(0.05);
+        expect(ev.y).toBeLessThanOrEqual(waterY + 0.05);
+        splashChecked++;
+      }
+      engine.clearEvents();
+    }
+    expect(splashChecked).toBeGreaterThan(0);
+
+    // 2. Verify completely dry world (above sea level) emits ZERO splashes of any kind
+    const dryWorld: WildlifeWorldQuery = {
+      getTerrainHeight: () => 2.0,
+      getRiverCenter: () => 0,
+      getRiverWidth: () => 4,
+      getWaterDepth: () => 0,
+      getSurfaceHeight: () => -100,
+      getWaterSpeedSq: () => 0,
+      getAllFloraChunks: () => [],
+    };
+    const dryEngine = new WildlifeEngine(dryWorld);
+    dryEngine.setSimQuality('low');
+    dryEngine.reset(606);
+    for (let t = 0; t < 120; t++) {
+      dryEngine.tick(0, 2.0, 0, 1 / 30);
+      const { count } = dryEngine.getEvents();
+      expect(count).toBe(0);
+      dryEngine.clearEvents();
+    }
+  });
 });

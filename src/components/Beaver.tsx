@@ -93,7 +93,10 @@ export function Beaver() {
   // Sync initial 3D position from store (supports saved games & zone inspection)
   useEffect(() => {
     if (groupRef.current) {
-      const [px, py, pz] = useGameStore.getState().playerPosition;
+      const pos = useGameStore.getState().playerPosition;
+      const px = Number.isFinite(pos?.[0]) ? pos[0] : 0;
+      const py = Number.isFinite(pos?.[1]) ? pos[1] : 0;
+      const pz = Number.isFinite(pos?.[2]) ? pos[2] : 0;
       groupRef.current.position.set(px, py, pz);
     }
   }, []);

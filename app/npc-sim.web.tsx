@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text } from 'react-native';
 import { WaterEngine, WATER_SIZE } from '../src/utils/WaterEngine';
-import { clearGeneratedTerrain, getTerrainHeight, getRiverCenter } from '../src/utils/terrain';
+import { clearGeneratedTerrain, getTerrainHeight, getRiverCenter, getRiverWidth } from '../src/utils/terrain';
 import { applyTerrainMod, deserializeOffsets } from '../src/utils/terrainOffsets';
 import { updateTerrainConfig } from '../src/utils/terrainConfig';
 import { useGameStore } from '../src/store';
-import { floraCache } from '../src/utils/floraCache';
+import { floraCache, FloraItem } from '../src/utils/floraCache';
 import { npcActions } from '../src/utils/npcActions';
 import { propagateForest } from '../src/utils/ecology';
+import { WildlifeEngine, WildlifeWorldQuery } from '../src/utils/wildlifeEngine';
 import * as THREE from 'three';
 
 const TARGET_STEPS = 216000; // 60 mins * 60 FPS = 216000 ticks
@@ -22,12 +23,28 @@ export default function NpcSim() {
   // Create an isolated engine
   const engBeaverRef = useRef<WaterEngine | null>(null);
   const engControlRef = useRef<WaterEngine | null>(null);
+  const wildlifeBeaverRef = useRef<WildlifeEngine | null>(null);
+  const wildlifeControlRef = useRef<WildlifeEngine | null>(null);
 
   // We explicitly run the BeaverBrain code mathematically un-hooked
   const aiStateRef = useRef<string>('OBSERVING');
 
-  const timeseriesBeaver = useRef<{ coverage: number, lilies: number, cattails: number, trees: number }[]>([]);
-  const timeseriesControl = useRef<{ coverage: number, lilies: number, cattails: number, trees: number }[]>([]);
+  type SimPoint = {
+    coverage: number;
+    lilies: number;
+    cattails: number;
+    trees: number;
+    fish: number;
+    frog: number;
+    turtle: number;
+    otter: number;
+    bear: number;
+    orca: number;
+    fishEaten: number;
+    otterHops: number;
+  };
+  const timeseriesBeaver = useRef<SimPoint[]>([]);
+  const timeseriesControl = useRef<SimPoint[]>([]);
 
   useEffect(() => {
     // 1. Reset Environment Completely
@@ -36,7 +53,7 @@ export default function NpcSim() {
          aiState: 'OBSERVING', 
          aiTarget: null, 
          playerPosition: [0, 0, 0],
-         inventory: { wood: 0, stick: 0, mud: 0 },
+         inventory: { sticks: 0, mud: 0 },
          placedBlocks: [],
          draggableLogs: [],
          stats: { treesDowned: 0, sticksPlaced: 0, mudPatted: 0, massiveTreesFelled: 0, mudDug: 0, maxWaterCoverage: 0, snacksEaten: 0 }
@@ -90,6 +107,57 @@ export default function NpcSim() {
     
     spawnInitialFlora(0);
     spawnInitialFlora(2000);
+
+    // Build isolated WildlifeWorldQuery adapters for Beaver (z=0) and Control (z=2000)
+    const makeSimWorldQuery = (eng: WaterEngine, originZ: number): WildlifeWorldQuery => ({
+      getTerrainHeight: (x: number, z: number) => getTerrainHeight(x, z + originZ),
+      getRiverCenter: (z: number) => getRiverCenter(z + originZ),
+      getRiverWidth: () => getRiverWidth(),
+      getWaterDepth: (x: number, z: number) => eng.getWaterDepth(x, z + originZ),
+      getSurfaceHeight: (x: number, z: number) => eng.getSurfaceHeight(x, z + originZ),
+      getWaterSpeedSq: (x: number, z: number) => {
+        const v = eng.getVelocity(x, z + originZ);
+        return v.x * v.x + v.z * v.z;
+      },
+      getAllFloraChunks: () => {
+        const out: FloraItem[] = [];
+        for (const chunk of floraCache.getAllChunks()) {
+          for (const item of chunk) {
+            if (originZ === 0 && item.position[2] > 1000) continue;
+            if (originZ > 1000 && item.position[2] < 1000) continue;
+            if (item.type === 'lily') {
+              out.push(
+                originZ === 0
+                  ? item
+                  : { ...item, position: [item.position[0], item.position[1], item.position[2] - originZ] }
+              );
+            }
+          }
+        }
+        return out.length > 0 ? [out] : [];
+      },
+    });
+
+    const wBeaver = new WildlifeEngine(makeSimWorldQuery(engA, 0));
+    wBeaver.setSimQuality('high');
+    wBeaver.reset(133742);
+    wildlifeBeaverRef.current = wBeaver;
+
+    const wControl = new WildlifeEngine(makeSimWorldQuery(engB, 2000));
+    wControl.setSimQuality('high');
+    wControl.reset(133742);
+    wildlifeControlRef.current = wControl;
+
+    const countWildlife = (we: WildlifeEngine) => ({
+      fish: we.fish.filter(e => e.active).length,
+      frog: we.frogs.filter(e => e.active).length,
+      turtle: we.turtles.filter(e => e.active).length,
+      otter: we.otters.filter(e => e.active).length,
+      bear: we.bears.filter(e => e.active).length,
+      orca: we.orcas.filter(e => e.active).length,
+      fishEaten: we.fishEatenCount,
+      otterHops: we.otterHopCount,
+    });
 
     let globalStep = 0;
     
@@ -165,6 +233,14 @@ export default function NpcSim() {
             // --- AI BRAIN TICK --- (Using exactly the 1:1 AI from the game)
             globalBeaverAI.tick(now, engA);
 
+            // --- DUAL WILDLIFE TICK (30 TPS alongside 60Hz water/AI loop) ---
+            if (globalStep % 2 === 0) {
+                wBeaver.tick(gameRoot.playerPosition[0], gameRoot.playerPosition[1], gameRoot.playerPosition[2], 1 / 30);
+                wBeaver.clearEvents();
+                wControl.tick(0, 0, 0, 1 / 30);
+                wControl.clearEvents();
+            }
+
             globalStep++;
             if (globalStep % 3600 === 0) { // Record Telemetry every virtual minute
                 // Track Control World (z=2000)
@@ -179,7 +255,8 @@ export default function NpcSim() {
                         }
                     }
                 }
-                timeseriesControl.current.push({ coverage: Math.round(cV), lilies: cL, cattails: cC, trees: cT });
+                const cW = countWildlife(wControl);
+                timeseriesControl.current.push({ coverage: Math.round(cV), lilies: cL, cattails: cC, trees: cT, ...cW });
 
                 // Track Beaver World (z=0)
                 let bV = 0, bL = 0, bC = 0, bT = 0;
@@ -193,13 +270,14 @@ export default function NpcSim() {
                         }
                     }
                 }
-                timeseriesBeaver.current.push({ coverage: Math.round(bV), lilies: bL, cattails: bC, trees: bT });
+                const bW = countWildlife(wBeaver);
+                timeseriesBeaver.current.push({ coverage: Math.round(bV), lilies: bL, cattails: bC, trees: bT, ...bW });
             }
 
         } // end of TICK loop
 
         // Helper render func for dual canvases
-        const drawEngine = (cvs: HTMLCanvasElement | null, eng: WaterEngine, originZ: number, drawActors: boolean) => {
+        const drawEngine = (cvs: HTMLCanvasElement | null, eng: WaterEngine, we: WildlifeEngine, originZ: number, drawActors: boolean) => {
             if (!cvs || !eng) return;
             const ctx = cvs.getContext('2d');
             if (!ctx) return;
@@ -263,6 +341,28 @@ export default function NpcSim() {
                 }
             }
             
+            // Draw Wildlife species dots in valley-local space [-80..80]
+            const drawSpecies = (list: { active: boolean; x: number; z: number }[], color: string, r: number) => {
+                ctx.fillStyle = color;
+                for (let i = 0; i < list.length; i++) {
+                    const e = list[i];
+                    if (!e.active) continue;
+                    const wx = Math.floor(e.x + WATER_SIZE / 2) - viewX;
+                    const wz = Math.floor(e.z + WATER_SIZE / 2) - viewZ;
+                    if (wx >= 0 && wx < CAM_VIEW && wz >= 0 && wz < CAM_VIEW) {
+                        ctx.beginPath();
+                        ctx.arc(wx, wz, r, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            };
+            drawSpecies(we.fish, '#38bdf8', 1.0);
+            drawSpecies(we.frogs, '#4ade80', 1.2);
+            drawSpecies(we.turtles, '#14b8a6', 1.5);
+            drawSpecies(we.otters, '#d97706', 1.8);
+            drawSpecies(we.bears, '#7c2d12', 2.2);
+            drawSpecies(we.orcas, '#e2e8f0', 2.4);
+
             if (drawActors) {
                 const grp = useGameStore.getState();
                 for (const log of grp.draggableLogs) {
@@ -283,8 +383,8 @@ export default function NpcSim() {
             }
         };
 
-        drawEngine(canvasBeaver.current, engA, 0, true);
-        drawEngine(canvasControl.current, engB, 2000, false);
+        drawEngine(canvasBeaver.current, engA, wBeaver, 0, true);
+        drawEngine(canvasControl.current, engB, wControl, 2000, false);
         
         setStatus(`SIMULATING_MIN_${Math.floor(globalStep / 3600)}`);
 
@@ -356,6 +456,9 @@ export default function NpcSim() {
               </Text>
               <Text style={{ color: '#34d399', fontFamily: 'monospace', marginTop: 5 }}>
                  Flora Map: Trees (Beaver: {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].trees : 0} | Control: {timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].trees : 0})
+              </Text>
+              <Text style={{ color: '#38bdf8', fontFamily: 'monospace', marginTop: 10 }}>
+                 Wildlife (B/C): Fish {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].fish : 0}/{timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].fish : 0} | Frogs {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].frog : 0}/{timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].frog : 0} | Turtles {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].turtle : 0}/{timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].turtle : 0} | Otters {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].otter : 0}/{timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].otter : 0}
               </Text>
           </View>
       </View>

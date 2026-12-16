@@ -3,11 +3,19 @@ class SoundEngine {
 
   init() {
     if (typeof window === 'undefined') return;
-    if (!this.ctx && (window.AudioContext || (window as any).webkitAudioContext)) {
-      this.ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-    }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume();
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!this.ctx && AudioCtx) {
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        const res = this.ctx.resume();
+        if (res && typeof (res as Promise<void>).catch === 'function') {
+          (res as Promise<void>).catch(() => {});
+        }
+      }
+    } catch {
+      // Ignore Web Audio initialization failures (autoplay policy, restricted WebView)
     }
   }
 
@@ -137,67 +145,90 @@ class SoundEngine {
    *  2. Soft low-key buoyant water-burble (gentle organic lift, never cartoon whistle)
    */
   playRiverHop(volumeScale: number = 1.0, pitchScale: number = 1.0) {
-    if (typeof window === 'undefined' || !this.ctx || this.ctx.state !== 'running') return;
-    const vol = Math.max(0, Math.min(1, volumeScale));
+    if (typeof window === 'undefined') return;
+    this.init();
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const vol = Math.max(0, Math.min(1, Number.isFinite(volumeScale) ? volumeScale : 1.0));
+    const pitch = Math.max(0.25, Math.min(4.0, Number.isFinite(pitchScale) ? pitchScale : 1.0));
     if (vol <= 0.01) return;
 
-    const t = this.ctx.currentTime;
-    const noiseBuf = this.getNoiseBuffer();
+    try {
+      const t = this.ctx.currentTime;
+      const noiseBuf = this.getNoiseBuffer();
 
-    // 1. Crisp water-break splash burst
-    if (noiseBuf) {
-      const noise = this.ctx.createBufferSource();
-      noise.buffer = noiseBuf;
+      // 1. Crisp water-break splash burst
+      if (noiseBuf) {
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = noiseBuf;
 
-      const bandpass = this.ctx.createBiquadFilter();
-      bandpass.type = 'bandpass';
-      bandpass.Q.value = 1.6;
-      bandpass.frequency.setValueAtTime(620 * pitchScale, t);
-      bandpass.frequency.exponentialRampToValueAtTime(1350 * pitchScale, t + 0.06);
-      bandpass.frequency.exponentialRampToValueAtTime(420 * pitchScale, t + 0.2);
+        const bandpass = this.ctx.createBiquadFilter();
+        bandpass.type = 'bandpass';
+        bandpass.Q.value = 1.6;
+        bandpass.frequency.setValueAtTime(620 * pitch, t);
+        bandpass.frequency.exponentialRampToValueAtTime(1350 * pitch, t + 0.06);
+        bandpass.frequency.exponentialRampToValueAtTime(420 * pitch, t + 0.2);
 
-      const nGain = this.ctx.createGain();
-      nGain.gain.setValueAtTime(0.001, t);
-      nGain.gain.linearRampToValueAtTime(0.32 * vol, t + 0.025);
-      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, t);
+        nGain.gain.linearRampToValueAtTime(0.32 * vol, t + 0.025);
+        nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.21);
 
-      noise.connect(bandpass);
-      bandpass.connect(nGain);
-      nGain.connect(this.ctx.destination);
-      noise.start(t);
-      noise.stop(t + 0.22);
+        noise.connect(bandpass);
+        bandpass.connect(nGain);
+        nGain.connect(this.ctx.destination);
+        noise.onended = () => {
+          try {
+            noise.disconnect();
+            bandpass.disconnect();
+            nGain.disconnect();
+          } catch {}
+        };
+        noise.start(t);
+        noise.stop(t + 0.22);
+      }
+
+      // 2. Buoyant low-key water-burble / resonant droplet pop (grounded 190-330Hz range)
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const oGain = this.ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(195 * pitch, t);
+      osc.frequency.exponentialRampToValueAtTime(325 * pitch, t + 0.07);
+      osc.frequency.exponentialRampToValueAtTime(240 * pitch, t + 0.16);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(520 * pitch, t);
+
+      oGain.gain.setValueAtTime(0.001, t);
+      oGain.gain.linearRampToValueAtTime(0.16 * vol, t + 0.025);
+      oGain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+
+      osc.connect(filter);
+      filter.connect(oGain);
+      oGain.connect(this.ctx.destination);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          filter.disconnect();
+          oGain.disconnect();
+        } catch {}
+      };
+
+      osc.start(t);
+      osc.stop(t + 0.18);
+    } catch {
+      // Never crash gameplay on transient Web Audio errors
     }
-
-    // 2. Buoyant low-key water-burble / resonant droplet pop (grounded 190-330Hz range)
-    const osc = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const oGain = this.ctx.createGain();
-
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(195 * pitchScale, t);
-    osc.frequency.exponentialRampToValueAtTime(325 * pitchScale, t + 0.07);
-    osc.frequency.exponentialRampToValueAtTime(240 * pitchScale, t + 0.16);
-
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(520 * pitchScale, t);
-
-    oGain.gain.setValueAtTime(0.001, t);
-    oGain.gain.linearRampToValueAtTime(0.16 * vol, t + 0.025);
-    oGain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
-
-    osc.connect(filter);
-    filter.connect(oGain);
-    oGain.connect(this.ctx.destination);
-
-    osc.start(t);
-    osc.stop(t + 0.18);
   }
 
   /**
    * Softened, distance-attenuated water-hop variation for playful river otters.
    */
   playOtterHop(distance: number) {
-    if (typeof window === 'undefined' || !this.ctx || this.ctx.state !== 'running') return;
+    if (typeof window === 'undefined' || !Number.isFinite(distance)) return;
+    this.init();
+    if (!this.ctx || this.ctx.state !== 'running') return;
     const now = Date.now();
     if (now - this.lastOtterHopMs < 450) return;
 

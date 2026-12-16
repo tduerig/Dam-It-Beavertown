@@ -53,7 +53,7 @@ export interface GraphicsConfig {
   useEnvironmentMap: boolean;
 }
 
-const GFX_CONFIGS: Record<QualityLevel, GraphicsConfig> = {
+export const GFX_CONFIGS: Record<QualityLevel, GraphicsConfig> = {
   low: {
     shadowsEnabled: false,
     shadowMapSize: 0,

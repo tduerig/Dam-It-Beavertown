@@ -8,6 +8,7 @@ import { getSimConfig } from './qualityTier';
 
 export const WATER_SIZE = getSimConfig().waterSize;
 export const WATER_HALF = WATER_SIZE / 2;
+export const SEA_LEVEL = -15;
 
 const _velScratch = { x: 0, z: 0 };
 
@@ -85,6 +86,34 @@ export class WaterEngine {
     this.updateRenderY();
   }
 
+  /**
+   * Compute natural baseline water depth for a newly exposed cell:
+   * - Inside the river channel: fills from both banks' mean height (with a minimum natural channel depth
+   *   when terrain is unmodified, while respecting player dams/mounds via `hFull`).
+   * - In the estuary / ocean (`hFull < SEA_LEVEL`): immediately fills up to `SEA_LEVEL = -15`.
+   */
+  private seedCellWater(wx: number, wz: number, hBase: number, hFull: number): number {
+    let w = 0;
+    const rw = globalTerrainConfig.riverWidth;
+    const riverX = getRiverCenter(wz);
+    const dist = Math.abs(wx - riverX);
+    if (dist < rw) {
+      const leftBank = getBaseTerrainHeight(riverX - rw, wz);
+      const rightBank = getBaseTerrainHeight(riverX + rw, wz);
+      const meanBank = (leftBank + rightBank) * 0.5;
+      const bankDepth = Math.max(0, meanBank - 0.5 - hFull);
+      // Guarantee continuous natural channel depth when bank noise dips locally, while respecting dams (hFull > hBase)
+      const channelProfile = (1 - dist / rw) * Math.max(1.2, globalTerrainConfig.riverDepth * 0.45);
+      const modRaise = Math.max(0, hFull - hBase);
+      const minNatural = Math.max(0, channelProfile - modRaise);
+      w = Math.max(bankDepth, minNatural);
+    }
+    if (hFull < SEA_LEVEL) {
+      w = Math.max(w, SEA_LEVEL - hFull);
+    }
+    return w;
+  }
+
   initBase() {
     for (let x = 0; x < this.size; x++) {
       for (let z = 0; z < this.size; z++) {
@@ -92,20 +121,13 @@ export class WaterEngine {
         const wz = this.originZ - WATER_HALF + z;
         const hBase = getBaseTerrainHeight(wx, wz);
         const hFull = getTerrainHeight(wx, wz); // Keep getTerrainHeight for W/T initially
-        this.T_base[x + z * this.size] = hBase;
-        this.T[x + z * this.size] = hFull;
-        this.T_terrain[x + z * this.size] = hFull;
-        this.VX[x + z * this.size] = 0;
-        this.VZ[x + z * this.size] = 0;
-        
-        const riverX = getRiverCenter(wz);
-        if (Math.abs(wx - riverX) < globalTerrainConfig.riverWidth) {
-          // Calculate bank height to fill river up to the banks
-          const bankHeight = getTerrainHeight(riverX + globalTerrainConfig.riverWidth, wz);
-          this.W[x + z * this.size] = Math.max(0, bankHeight - 0.5 - hFull);
-        } else {
-          this.W[x + z * this.size] = 0;
-        }
+        const idx = x + z * this.size;
+        this.T_base[idx] = hBase;
+        this.T[idx] = hFull;
+        this.T_terrain[idx] = hFull;
+        this.VX[idx] = 0;
+        this.VZ[idx] = 0;
+        this.W[idx] = this.seedCellWater(wx, wz, hBase, hFull);
       }
     }
   }
@@ -129,12 +151,24 @@ export class WaterEngine {
         
         if (oldX >= 0 && oldX < this.size && oldZ >= 0 && oldZ < this.size) {
           const oldIdx = oldX + oldZ * this.size;
-          newW[idx] = this.W[oldIdx];
           newT_base[idx] = this.T_base[oldIdx];
           newT_terrain[idx] = this.T_terrain[oldIdx];
           newT[idx] = this.T[oldIdx];
           newVX[idx] = this.VX[oldIdx];
           newVZ[idx] = this.VZ[oldIdx];
+
+          // When shifting downstream (dz > 0), the previous bottom sink rows (oldZ >= size - 2)
+          // were artificially zeroed/drained by the boundary sink. Restore baseline river/ocean depth
+          // on those boundary rows so swimming downstream never pulls a dry vacuum into the grid,
+          // while keeping all interior simulated cells (and any impounded dams) 100% untouched.
+          if (dz > 0 && oldZ >= this.size - 2) {
+            const wx = newOx - WATER_HALF + x;
+            const wz = newOz - WATER_HALF + z;
+            const seeded = this.seedCellWater(wx, wz, newT_base[idx], newT[idx]);
+            newW[idx] = Math.max(this.W[oldIdx], seeded);
+          } else {
+            newW[idx] = this.W[oldIdx];
+          }
         } else {
           const wx = newOx - WATER_HALF + x;
           const wz = newOz - WATER_HALF + z;
@@ -145,14 +179,7 @@ export class WaterEngine {
           newT[idx] = hFull;
           newVX[idx] = 0;
           newVZ[idx] = 0;
-          
-          const riverX = getRiverCenter(wz);
-          if (Math.abs(wx - riverX) < globalTerrainConfig.riverWidth) {
-            const bankHeight = getTerrainHeight(riverX + globalTerrainConfig.riverWidth, wz);
-            newW[idx] = Math.max(0, bankHeight - 0.5 - hFull);
-          } else {
-            newW[idx] = 0;
-          }
+          newW[idx] = this.seedCellWater(wx, wz, hBase, hFull);
         }
       }
     }
@@ -360,7 +387,6 @@ export class WaterEngine {
     }
     
     // Pass 2: Apply flow + velocity + source/sink/absorption (merged for cache locality)
-    const SEA_LEVEL = -15;
     for (let z = Math.max(1, zStart); z < Math.min(this.size - 1, zEnd); z++) {
       for (let x = 1; x < this.size - 1; x++) {
         const idx = x + z * this.size;
@@ -424,19 +450,37 @@ export class WaterEngine {
         }
       }
       
-      // Downstream Sink (last 2 rows)
+      // Downstream Sink (last 2 rows) — never drain ocean/estuary cells below SEA_LEVEL
       if (zEnd >= this.size - 1) {
-        const sinkZ1 = this.size - 2;
-        const sinkZ2 = this.size - 1;
-        this.W[x + sinkZ1 * this.size] *= 0.8;
-        this.W[x + sinkZ2 * this.size] = 0;
+        const idx1 = x + (this.size - 2) * this.size;
+        const idx2 = x + (this.size - 1) * this.size;
+        if (this.T[idx1] < SEA_LEVEL) {
+          this.W[idx1] = Math.max(this.W[idx1], SEA_LEVEL - this.T[idx1]);
+        } else {
+          this.W[idx1] *= 0.8;
+        }
+        if (this.T[idx2] < SEA_LEVEL) {
+          this.W[idx2] = Math.max(this.W[idx2], SEA_LEVEL - this.T[idx2]);
+        } else {
+          this.W[idx2] = 0;
+        }
       }
     }
 
-    // East/West Sinks (within band)
+    // East/West Sinks (within band) — preserve ocean/estuary cells below SEA_LEVEL
     for (let z = zStart; z < zEnd; z++) {
-      this.W[0 + z * this.size] = 0;
-      this.W[this.size - 1 + z * this.size] = 0;
+      const leftIdx = 0 + z * this.size;
+      const rightIdx = (this.size - 1) + z * this.size;
+      if (this.T[leftIdx] < SEA_LEVEL) {
+        this.W[leftIdx] = Math.max(this.W[leftIdx], SEA_LEVEL - this.T[leftIdx]);
+      } else {
+        this.W[leftIdx] = 0;
+      }
+      if (this.T[rightIdx] < SEA_LEVEL) {
+        this.W[rightIdx] = Math.max(this.W[rightIdx], SEA_LEVEL - this.T[rightIdx]);
+      } else {
+        this.W[rightIdx] = 0;
+      }
     }
   }
 

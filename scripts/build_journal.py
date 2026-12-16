@@ -57,6 +57,21 @@ def make_experiment_card(exp, idx):
     cCattails = [d.get('cattails', 0) for d in control]
     bTrees = [d.get('trees', 0) for d in beaver]
     cTrees = [d.get('trees', 0) for d in control]
+
+    # Wildlife telemetry (backwards-compatible with archived runs lacking wildlife fields)
+    bFish = [d.get('fish', 0) for d in beaver]
+    cFish = [d.get('fish', 0) for d in control]
+    bFrogs = [d.get('frog', 0) for d in beaver]
+    cFrogs = [d.get('frog', 0) for d in control]
+    bTurtles = [d.get('turtle', 0) for d in beaver]
+    cTurtles = [d.get('turtle', 0) for d in control]
+    bOtters = [d.get('otter', 0) for d in beaver]
+    cOtters = [d.get('otter', 0) for d in control]
+    bPondLife = [bFish[i] + bFrogs[i] + bTurtles[i] + bOtters[i] for i in range(len(beaver))]
+    cPondLife = [cFish[i] + cFrogs[i] + cTurtles[i] + cOtters[i] for i in range(len(control))]
+    has_wildlife = any(v > 0 for v in bPondLife + cPondLife)
+    bFishEaten = beaver[-1].get('fishEaten', 0) if beaver else 0
+    bOtterHops = beaver[-1].get('otterHops', 0) if beaver else 0
     
     aiLabels = list(ai.keys())
     aiData = [str(round(ai[k] / 1000.0, 1)) for k in aiLabels]
@@ -66,6 +81,7 @@ def make_experiment_card(exp, idx):
     dLilies = bLilies[-1] - cLilies[-1] if bLilies and cLilies else 0
     dCattails = bCattails[-1] - cCattails[-1] if bCattails and cCattails else 0
     dTrees = bTrees[-1] - cTrees[-1] if bTrees and cTrees else 0
+    dWildlife = bPondLife[-1] - cPondLife[-1] if has_wildlife and bPondLife and cPondLife else 0
     
     def delta_class(v):
         return 'delta-pos' if v > 0 else 'delta-neg' if v < 0 else 'delta-zero'
@@ -80,6 +96,44 @@ def make_experiment_card(exp, idx):
         <div class="capture-box">
             <img src="{exp['_capture_file']}" class="capture" alt="Simulation recording" />
         </div>'''
+
+    wildlife_delta_html = ""
+    wildlife_chart_html = ""
+    wildlife_stats_html = ""
+    wildlife_script_js = ""
+    if has_wildlife:
+        wildlife_delta_html = f'''
+            <div class="delta-item">
+                <span class="delta-label">Wildlife</span>
+                <span class="{delta_class(dWildlife)}">{delta_str(dWildlife)}</span>
+            </div>'''
+        wildlife_chart_html = f'''
+        <div class="chart-grid">
+            <div class="chart-card">
+                <h3>Wildlife Biodiversity (Total River/Pond: Beaver vs Control)</h3>
+                <div class="chart-box"><canvas id="wildlife_total_{eid}"></canvas></div>
+            </div>
+            <div class="chart-card">
+                <h3>Beaver World Species Breakdown (Fish / Frogs / Turtles / Otters)</h3>
+                <div class="chart-box"><canvas id="wildlife_species_{eid}"></canvas></div>
+            </div>
+        </div>'''
+        wildlife_stats_html = f'''
+                <div class="stat-row"><span>Fish Eaten (Otters)</span><span class="stat-val">{bFishEaten}</span></div>
+                <div class="stat-row"><span>Otter River Hops</span><span class="stat-val">{bOtterHops}</span></div>'''
+        wildlife_script_js = f'''
+        mkLine('wildlife_total_{eid}', {json.dumps(bPondLife)}, {json.dumps(cPondLife)}, '#f472b6', 'Wildlife');
+        new Chart(document.getElementById('wildlife_species_{eid}'), {{
+            type: 'line', data: {{
+                labels: L,
+                datasets: [
+                    {{ label: 'Fish', data: {json.dumps(bFish)}, borderColor: '#38bdf8', borderWidth: 2, tension: 0.3, pointRadius: 1 }},
+                    {{ label: 'Frogs', data: {json.dumps(bFrogs)}, borderColor: '#4ade80', borderWidth: 2, tension: 0.3, pointRadius: 1 }},
+                    {{ label: 'Turtles', data: {json.dumps(bTurtles)}, borderColor: '#14b8a6', borderWidth: 2, tension: 0.3, pointRadius: 1 }},
+                    {{ label: 'Otters', data: {json.dumps(bOtters)}, borderColor: '#f59e0b', borderWidth: 2, tension: 0.3, pointRadius: 1 }}
+                ]
+            }}, options: opts
+        }});'''
     
     return f'''
     <div class="experiment" id="exp-{eid}">
@@ -111,6 +165,7 @@ def make_experiment_card(exp, idx):
                 <span class="delta-label">Trees</span>
                 <span class="{delta_class(dTrees)}">{delta_str(dTrees)}</span>
             </div>
+            {wildlife_delta_html}
         </div>
         
         <div class="chart-grid">
@@ -132,6 +187,8 @@ def make_experiment_card(exp, idx):
             </div>
         </div>
         
+        {wildlife_chart_html}
+        
         <div class="bottom-row">
             <div class="chart-card pie-card">
                 <h3>AI Time Allocation</h3>
@@ -144,6 +201,7 @@ def make_experiment_card(exp, idx):
                 <div class="stat-row"><span>Mud Packed</span><span class="stat-val">{stats.get("mudPatted","?")}</span></div>
                 <div class="stat-row"><span>Sticks Placed</span><span class="stat-val">{stats.get("sticksPlaced","?")}</span></div>
                 <div class="stat-row"><span>Snacks Eaten</span><span class="stat-val">{stats.get("snacksEaten","?")}</span></div>
+                {wildlife_stats_html}
             </div>
         </div>
         
@@ -177,6 +235,7 @@ def make_experiment_card(exp, idx):
         mkLine('trees_{eid}', {json.dumps(bTrees)}, {json.dumps(cTrees)}, '#22c55e', '');
         mkLine('lilies_{eid}', {json.dumps(bLilies)}, {json.dumps(cLilies)}, '#67e8f9', '');
         mkLine('cattails_{eid}', {json.dumps(bCattails)}, {json.dumps(cCattails)}, '#fde047', '');
+        {wildlife_script_js}
         
         const aiColors = ['#f43f5e','#ec4899','#d946ef','#a855f7','#8b5cf6','#6366f1','#3b82f6','#0ea5e9','#06b6d4','#14b8a6','#10b981','#22c55e','#84cc16'];
         new Chart(document.getElementById('pie_{eid}'), {{
