@@ -11,6 +11,8 @@ import { Particles } from './Particles';
 import { getRenderConfig } from '../utils/qualityTier';
 import { MinimapHUD } from './MinimapHUD';
 import { WildlifeRenderer } from './WildlifeRenderer';
+import { CoastalProps } from './CoastalProps';
+import { FlyoverCamera } from './FlyoverCamera';
 
 export function World() {
   // Only re-render chunks when the player crosses a 40-meter threshold boundary natively
@@ -44,6 +46,8 @@ export function World() {
       {chunks}
       <GlobalFlora />
       <WildlifeRenderer />
+      <CoastalProps />
+      <FlyoverCamera />
       <DraggableLogs />
       <Particles />
       <MinimapHUD />

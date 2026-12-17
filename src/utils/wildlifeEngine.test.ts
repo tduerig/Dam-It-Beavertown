@@ -367,4 +367,125 @@ describe('WildlifeEngine — Elevation Zones, Pond Hydrology & Otter Predation',
       dryEngine.clearEvents();
     }
   });
+
+  it('exhibits positive rheotaxis (facing upstream) and downstream washout when flow exceeds maxSwimSpeed', () => {
+    // Fast downstream rapid (+Z flow = 4.2 m/s, exceeding adult maxSwimSpeed 2.35 m/s)
+    const rapidWorld: WildlifeWorldQuery = {
+      getTerrainHeight: (_x, z) => -z * 0.1,
+      getRiverCenter: () => 0,
+      getRiverWidth: () => 10,
+      getWaterDepth: () => 1.8,
+      getSurfaceHeight: (_x, z) => -z * 0.1 + 1.8,
+      getWaterSpeedSq: () => 4.2 * 4.2,
+      getFlowVelocity: () => ({ x: 0, z: 4.2 }),
+      getAllFloraChunks: () => [],
+    };
+    const engine = new WildlifeEngine(rapidWorld);
+    engine.setSimQuality('low');
+    engine.reset(707);
+    engine.tick(0, 0, 0, 1 / 30);
+
+    // Place fish #0 (fry, maxSwim 1.05) at z = 40; it must orient upstream (vz < 0, cos(yaw) < 0)
+    // while being swept downstream (+Z) and eventually washed out past z > 58
+    const f = engine.fish[0];
+    f.active = true;
+    f.x = 0;
+    f.z = 40;
+    f.stage = 0;
+    f.vx = 0;
+    f.vz = 0;
+    f.state = 'school';
+
+    let sawUpstreamOrientation = false;
+    for (let t = 0; t < 360; t++) {
+      engine.tick(0, 0, 0, 1 / 30);
+      engine.clearEvents();
+      if (f.active && f.vz < -0.2 && Math.cos(f.yaw) < -0.3) {
+        sawUpstreamOrientation = true;
+      }
+      if (!f.active) break;
+    }
+
+    expect(sawUpstreamOrientation).toBe(true);
+    expect(engine.fishWashedOutCount).toBeGreaterThan(0);
+    assertAllFinite(engine.fish);
+  });
+
+  it('matures fry to adults in calm ponds and spawns new fry from calm-water adults', () => {
+    const lilies: FloraItem[] = Array.from({ length: 8 }, (_, i) => ({
+      id: `nursery_lily_${i}`,
+      type: 'lily',
+      position: [(i % 4) * 3 - 4, 1.5, Math.floor(i / 4) * 3 - 4] as [number, number, number],
+    }));
+    const calmWorld = makeCalmPondWorld(lilies, 0.15, 1.8);
+    const engine = new WildlifeEngine(calmWorld);
+    engine.setSimQuality('high');
+    engine.reset(808);
+    engine.tick(0, 1.5, 0, 1 / 30);
+
+    // Track fry #2 (stage = 0) maturing to juvenile/adult while adults spawn new fry
+    const fry = engine.fish.find(fi => fi.active && fi.stage === 0)!;
+    expect(fry).toBeDefined();
+    const initialScale = fry.scale;
+
+    // 750 ticks @ 1/30s = 25s virtual time (* 1.5 calm rate = 37.5s maturation -> reaches stage 2 adult!)
+    for (let t = 0; t < 750; t++) {
+      engine.tick(0, 1.5, -60, 1 / 30);
+      engine.clearEvents();
+    }
+
+    expect(fry.stage).toBeGreaterThanOrEqual(1);
+    expect(fry.scale).toBeGreaterThan(initialScale);
+    expect(engine.fishSpawnedCount).toBeGreaterThan(0);
+
+    const tel = engine.getTelemetry();
+    expect(tel.fish).toBeGreaterThan(0);
+    expect(tel.wetlandMaturity).toBeGreaterThan(0);
+  });
+
+  it('couples otter energy to fish/frog feeding, pup recruitment when well-fed, and starvation emigration', () => {
+    const lilies: FloraItem[] = Array.from({ length: 6 }, (_, i) => ({
+      id: `otter_lily_${i}`,
+      type: 'lily',
+      position: [i * 2 - 4, 1.5, 0] as [number, number, number],
+    }));
+    const world = makeCalmPondWorld(lilies, 0.2, 1.8);
+    const engine = new WildlifeEngine(world);
+    engine.setSimQuality('high');
+    engine.reset(909);
+    engine.tick(0, 1.5, 0, 1 / 30);
+
+    // 1. Well-fed otter (energy > 0.78, cooldown <= 0) recruits a pup into an inactive slot
+    const initialOtters = engine.otters.filter(o => o.active).length;
+    const parent = engine.otters[0];
+    parent.energy = 0.92;
+    parent.cooldown = 0;
+    parent.state = 'frolic';
+    engine.tick(0, 1.5, 0, 1 / 30);
+    engine.clearEvents();
+    expect(engine.otters.filter(o => o.active).length).toBeGreaterThan(initialOtters);
+
+    // 2. Hungry otter with no fish prey-switches to a nearby frog and gains energy
+    for (const f of engine.fish) f.active = false;
+    const frog = engine.frogs.find(fg => fg.active)!;
+    expect(frog).toBeDefined();
+    parent.x = frog.x + 0.5;
+    parent.z = frog.z;
+    parent.energy = 0.25;
+    parent.state = 'frolic';
+    parent.stateTimer = 0;
+    for (let t = 0; t < 40; t++) {
+      engine.tick(0, 1.5, -60, 1 / 30);
+      engine.clearEvents();
+      if (engine.frogsEatenCount > 0) break;
+    }
+    expect(engine.frogsEatenCount).toBeGreaterThan(0);
+
+    // 3. Starving otter (energy <= 0.02) emigrates (deactivates)
+    const starving = engine.otters[1];
+    starving.active = true;
+    starving.energy = 0.015;
+    engine.tick(0, 1.5, -60, 1 / 30);
+    expect(starving.active).toBe(false);
+  });
 });

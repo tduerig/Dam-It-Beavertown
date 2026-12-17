@@ -151,8 +151,10 @@ function buildOrcaGeometry(): THREE.BufferGeometry {
   return mergeColoredParts([
     // Sleek black torso
     { geo: new THREE.BoxGeometry(1.5, 1.25, 4.4), color: pal.primary, pos: [0, 0.1, 0] },
-    // Rounded tapered snout
-    { geo: new THREE.ConeGeometry(0.85, 1.7, 6), color: pal.primary, pos: [0, 0.02, 2.9], rot: [Math.PI / 2, 0, 0] },
+    // Blunt, rounded killer-whale melon & snout (truncated cylinder + soft chin underside, no pointy cone!)
+    { geo: new THREE.CylinderGeometry(0.54, 0.78, 1.2, 6), color: pal.primary, pos: [0, 0.1, 2.58], rot: [Math.PI / 2, 0, 0], scale: [1.0, 1.0, 0.86] },
+    { geo: new THREE.BoxGeometry(0.92, 0.68, 0.52), color: pal.primary, pos: [0, 0.06, 3.16] },
+    { geo: new THREE.BoxGeometry(0.84, 0.24, 1.08), color: pal.secondary, pos: [0, -0.34, 2.48] },
     // White ventral belly
     { geo: new THREE.BoxGeometry(1.22, 0.42, 3.6), color: pal.secondary, pos: [0, -0.42, 0.2] },
     // Crisp white eye patches (signature orca markings)
@@ -245,6 +247,39 @@ function buildOtterGeometry(): THREE.BufferGeometry {
   ]);
 }
 
+function buildGullGeometry(): THREE.BufferGeometry {
+  const pal = SPECIES_CONFIGS.gull.palette;
+  return mergeColoredParts([
+    // Sleek white gull body (+Z forward)
+    { geo: new THREE.OctahedronGeometry(0.26, 0), color: pal.primary, scale: [0.65, 0.55, 1.9] },
+    // Swept slate-gray left & right wings
+    { geo: new THREE.BoxGeometry(1.15, 0.06, 0.32), color: pal.secondary, pos: [-0.62, 0.06, 0.02], rot: [0, 0.22, 0.14] },
+    { geo: new THREE.BoxGeometry(1.15, 0.06, 0.32), color: pal.secondary, pos: [0.62, 0.06, 0.02], rot: [0, -0.22, -0.14] },
+    // Tail fan
+    { geo: new THREE.BoxGeometry(0.32, 0.05, 0.26), color: pal.primary, pos: [0, 0.02, -0.52] },
+    // Golden beak
+    { geo: new THREE.ConeGeometry(0.06, 0.24, 3), color: pal.accent, pos: [0, 0.0, 0.58], rot: [Math.PI / 2, 0, 0] },
+  ]);
+}
+
+function buildSealGeometry(): THREE.BufferGeometry {
+  const pal = SPECIES_CONFIGS.seal.palette;
+  return mergeColoredParts([
+    // Plump speckled harbor seal torso
+    { geo: new THREE.OctahedronGeometry(0.46, 0), color: pal.primary, pos: [0, 0.28, 0], scale: [0.9, 0.72, 1.95] },
+    // Pale mottled belly
+    { geo: new THREE.BoxGeometry(0.55, 0.18, 1.05), color: pal.secondary, pos: [0, 0.14, 0.05] },
+    // Rounded seal head & snout
+    { geo: new THREE.BoxGeometry(0.38, 0.32, 0.42), color: pal.primary, pos: [0, 0.44, 0.85] },
+    { geo: new THREE.BoxGeometry(0.22, 0.16, 0.18), color: pal.accent, pos: [0, 0.38, 1.1] },
+    // Side flippers
+    { geo: new THREE.BoxGeometry(0.45, 0.08, 0.26), color: pal.accent, pos: [-0.48, 0.12, 0.22], rot: [0, -0.4, -0.18] },
+    { geo: new THREE.BoxGeometry(0.45, 0.08, 0.26), color: pal.accent, pos: [0.48, 0.12, 0.22], rot: [0, 0.4, 0.18] },
+    // Rear tail flippers
+    { geo: new THREE.BoxGeometry(0.46, 0.08, 0.34), color: pal.accent, pos: [0, 0.16, -0.98] },
+  ]);
+}
+
 function updateSpeciesInstances(
   mesh: THREE.InstancedMesh | null,
   entities: WildlifeEntity[],
@@ -298,6 +333,8 @@ export function WildlifeRenderer() {
   const frogRef = useRef<THREE.InstancedMesh>(null);
   const turtleRef = useRef<THREE.InstancedMesh>(null);
   const otterRef = useRef<THREE.InstancedMesh>(null);
+  const gullRef = useRef<THREE.InstancedMesh>(null);
+  const sealRef = useRef<THREE.InstancedMesh>(null);
   const splashRef = useRef<THREE.InstancedMesh>(null);
 
   const simQuality = useGameStore(state => state.settings.quality.simulation);
@@ -312,6 +349,8 @@ export function WildlifeRenderer() {
     frog: -1,
     turtle: -1,
     otter: -1,
+    gull: -1,
+    seal: -1,
     splash: -1,
   });
 
@@ -340,6 +379,8 @@ export function WildlifeRenderer() {
     frogGeo,
     turtleGeo,
     otterGeo,
+    gullGeo,
+    sealGeo,
     splashGeo,
     wildlifeMat,
     splashMat,
@@ -355,6 +396,8 @@ export function WildlifeRenderer() {
       frogGeo: buildFrogGeometry(),
       turtleGeo: buildTurtleGeometry(),
       otterGeo: buildOtterGeometry(),
+      gullGeo: buildGullGeometry(),
+      sealGeo: buildSealGeometry(),
       splashGeo: sGeo,
       wildlifeMat: createMaterial(
         getGraphicsConfig().usePhysicalWaterMat
@@ -384,6 +427,8 @@ export function WildlifeRenderer() {
       frogRef.current,
       turtleRef.current,
       otterRef.current,
+      gullRef.current,
+      sealRef.current,
       splashRef.current,
     ];
     for (let i = 0; i < meshes.length; i++) {
@@ -407,13 +452,15 @@ export function WildlifeRenderer() {
           frogGeo.dispose();
           turtleGeo.dispose();
           otterGeo.dispose();
+          gullGeo.dispose();
+          sealGeo.dispose();
           splashGeo.dispose();
           wildlifeMat.dispose();
           splashMat.dispose();
         }
       });
     };
-  }, [bearGeo, orcaGeo, fishGeo, frogGeo, turtleGeo, otterGeo, splashGeo, wildlifeMat, splashMat]);
+  }, [bearGeo, orcaGeo, fishGeo, frogGeo, turtleGeo, otterGeo, gullGeo, sealGeo, splashGeo, wildlifeMat, splashMat]);
 
   // Decoupled Fixed-TPS Wildlife Simulation Loop (15 TPS on Low/Med to avoid WaterRenderer 30 TPS collisions on Android)
   useEffect(() => {
@@ -428,7 +475,7 @@ export function WildlifeRenderer() {
     const staggerTimer = setTimeout(() => {
       interval = setInterval(() => {
         const state = useGameStore.getState();
-        if (state.gameState !== 'playing') return;
+        if (state.gameState !== 'playing' && state.gameState !== 'report') return;
         if (isUpdating) return;
         isUpdating = true;
 
@@ -456,7 +503,7 @@ export function WildlifeRenderer() {
 
   useFrame((state, delta) => {
     const gState = useGameStore.getState();
-    if (gState.gameState !== 'playing' || !state.camera || !gState.playerPosition) return;
+    if ((gState.gameState !== 'playing' && gState.gameState !== 'report') || !state.camera || !gState.playerPosition) return;
 
     const dt = Math.min(delta, 0.05);
     const playerPos = gState.playerPosition;
@@ -549,6 +596,8 @@ export function WildlifeRenderer() {
       updateSpeciesInstances(frogRef.current, wildlifeEngine.frogs, SPECIES_CONFIGS.frog.radius, playerX, playerZ, viewDistSq, prevCounts, 'frog');
       updateSpeciesInstances(turtleRef.current, wildlifeEngine.turtles, SPECIES_CONFIGS.turtle.radius, playerX, playerZ, viewDistSq, prevCounts, 'turtle');
       updateSpeciesInstances(otterRef.current, wildlifeEngine.otters, SPECIES_CONFIGS.otter.radius, playerX, playerZ, viewDistSq, prevCounts, 'otter');
+      updateSpeciesInstances(gullRef.current, wildlifeEngine.gulls, SPECIES_CONFIGS.gull.radius, playerX, playerZ, viewDistSq, prevCounts, 'gull');
+      updateSpeciesInstances(sealRef.current, wildlifeEngine.seals, SPECIES_CONFIGS.seal.radius, playerX, playerZ, viewDistSq, prevCounts, 'seal');
     }
 
     // Update splash wake rings (distance + frustum culled BEFORE matrix work, cached spawn normal)
@@ -605,6 +654,8 @@ export function WildlifeRenderer() {
       <instancedMesh ref={frogRef} args={[frogGeo, wildlifeMat, WILDLIFE_POOL_CAPS.frog]} frustumCulled={false} />
       <instancedMesh ref={turtleRef} args={[turtleGeo, wildlifeMat, WILDLIFE_POOL_CAPS.turtle]} frustumCulled={false} />
       <instancedMesh ref={otterRef} args={[otterGeo, wildlifeMat, WILDLIFE_POOL_CAPS.otter]} frustumCulled={false} />
+      <instancedMesh ref={gullRef} args={[gullGeo, wildlifeMat, WILDLIFE_POOL_CAPS.gull]} frustumCulled={false} />
+      <instancedMesh ref={sealRef} args={[sealGeo, wildlifeMat, WILDLIFE_POOL_CAPS.seal]} frustumCulled={false} />
       <instancedMesh ref={splashRef} args={[splashGeo, splashMat, MAX_SPLASH_RINGS]} frustumCulled={false} renderOrder={0} />
     </group>
   );

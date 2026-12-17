@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, Platform, Animated, Pressable } from 'react-native';
+import { View, Text, StyleSheet, Platform, Animated, Pressable, useWindowDimensions } from 'react-native';
 import { useEffect, useState, useRef } from 'react';
 import { useGameStore } from '../store';
 import { CHUNK_SIZE, generateTreesForChunk } from '../utils/terrain';
@@ -102,6 +102,10 @@ export function captureMinimapThumbnail(): string {
 }
 
 export function Minimap() {
+  const { height: winHeight } = useWindowDimensions();
+  const isCompactLandscape = winHeight < 500;
+  const mapSize = isCompactLandscape ? 92 : 154;
+
   const [coverage, setCoverage] = useState<{current: number, max: number}>({current: 0, max: 0});
   const [maxRecord, setMaxRecord] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
@@ -138,29 +142,37 @@ export function Minimap() {
   const peakPct = coverage.max > 0 ? Math.round((maxRecord / coverage.max) * 100) : 0;
 
   return (
-    <View style={styles.nativeWrapper} pointerEvents="box-none">
+    <View style={[styles.nativeWrapper, isCompactLandscape && { top: 54, left: 12 }]} pointerEvents="box-none">
       <Pressable 
         onHoverIn={() => setIsHovered(true)} 
         onHoverOut={() => setIsHovered(false)}
         style={styles.container}
       >
-        <View style={[styles.statsPanel, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
+        <View style={[
+          styles.statsPanel,
+          { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+          isCompactLandscape && { paddingVertical: 2, paddingHorizontal: 5, gap: 4 },
+        ]}>
           <View style={{ flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center' }}>
-            <Text style={styles.statsValue}>💧 {currentPct}%</Text>
-            <Animated.Text style={[styles.statsHigh, { transform: [{ scale: pulseScale }], marginLeft: 22 }]}>
+            <Text style={[styles.statsValue, isCompactLandscape && { fontSize: 10 }]}>💧 {currentPct}%</Text>
+            <Animated.Text style={[
+              styles.statsHigh,
+              { transform: [{ scale: pulseScale }], marginLeft: isCompactLandscape ? 12 : 22 },
+              isCompactLandscape && { fontSize: 9 },
+            ]}>
               Peak: {peakPct}%
             </Animated.Text>
           </View>
-          <View style={{ paddingRight: 4 }}>
+          <View style={{ paddingRight: isCompactLandscape ? 2 : 4 }}>
             {timeOfDay >= 0.75 && timeOfDay < 0.95 ? (
-              <Moon size={14} color="#94a3b8" fill="#e2e8f0" strokeWidth={2.5} />
+              <Moon size={isCompactLandscape ? 11 : 14} color="#94a3b8" fill="#e2e8f0" strokeWidth={2.5} />
             ) : (
-              <Sun size={14} color="#fbbf24" fill="#fbbf24" strokeWidth={2.5} />
+              <Sun size={isCompactLandscape ? 11 : 14} color="#fbbf24" fill="#fbbf24" strokeWidth={2.5} />
             )}
           </View>
         </View>
 
-        <View style={styles.canvasWrapper} />
+        <View style={[styles.canvasWrapper, { width: mapSize, height: mapSize }]} />
       </Pressable>
 
       {/* Dynamic Hover Legend */}

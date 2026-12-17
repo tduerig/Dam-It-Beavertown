@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Platform } from 'react-native';
+import { View, Text, StyleSheet, Platform, useWindowDimensions } from 'react-native';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useGameStore } from '../store';
 
@@ -83,6 +83,8 @@ export function PerfProbe() {
  * Polls the module-scope counters on a timer.
  */
 export function PerfOverlayUI() {
+  const { height: winHeight } = useWindowDimensions();
+  const isCompactHeight = winHeight < 500;
   const [frameTime, setFrameTime] = useState(0);
   const [fps, setFps] = useState(60);
   const [fpsP50, setFpsP50] = useState(60);
@@ -131,7 +133,13 @@ export function PerfOverlayUI() {
   const ftColor = frameTime <= 10 ? '#4ade80' : frameTime <= 16.6 ? '#facc15' : '#ef4444';
 
   return (
-    <View style={styles.container}>
+    <View
+      pointerEvents="none"
+      style={[
+        styles.container,
+        isCompactHeight && { top: 48, right: 8, paddingVertical: 4, paddingHorizontal: 7 },
+      ]}
+    >
       <Text style={[styles.metric, { color: ftColor }]}>
         {frameTime}ms
       </Text>

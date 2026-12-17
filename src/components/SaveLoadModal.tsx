@@ -182,6 +182,7 @@ export function SaveLoadModal({ visible, mode, onClose }: SaveLoadModalProps) {
 
   const handleLoad = async (slotId: string) => {
     await loadGame(slotId);
+    useGameStore.getState().setGameState('playing');
     onClose();
   };
 
@@ -247,7 +248,7 @@ export function SaveLoadModal({ visible, mode, onClose }: SaveLoadModalProps) {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    backgroundColor: 'rgba(8, 13, 24, 0.92)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,

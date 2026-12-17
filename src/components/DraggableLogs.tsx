@@ -120,7 +120,7 @@ export function DraggableLogs() {
         `
         vec4 diffuseColor = vec4( diffuse, opacity );
         if (vDissolve < 0.99) {
-          float rawNoise = texture2D(tNoise, vPos.xy * 0.2).r;
+          float rawNoise = texture2D(tNoise, vec2(atan(vPos.z, vPos.x) * 1.4, vPos.y * 0.2)).r;
           float threshold = vDissolve * 1.2 - 0.1;
           if (rawNoise > threshold) {
             discard;

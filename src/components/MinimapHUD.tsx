@@ -25,9 +25,11 @@ function stamp3x3(data: Uint8Array, resolution: number, mx: number, mz: number, 
 
 export function MinimapHUD() {
   const { size } = useThree(); // Logical canvas size in CSS pixels
+  const gameState = useGameStore(s => s.gameState);
+  const isCompactLandscape = size.height < 500;
   
-  // The UI rendering size of the map (matches old Minimap styling)
-  const VISUAL_SIZE = 150; 
+  // Scale down minimap on compact landscape phones (844x390) so it never collides with left joystick
+  const VISUAL_SIZE = isCompactLandscape ? 92 : 150; 
   // Native resolution of the DataTexture buffer
   const renderCfg = getRenderConfig();
   const RESOLUTION = renderCfg.minimapResolution;
@@ -48,10 +50,11 @@ export function MinimapHUD() {
   const lastUpdate = useRef(0);
 
   useFrame((state) => {
+    const store = useGameStore.getState();
+    if (store.gameState !== 'playing') return;
     if (state.clock.elapsedTime - lastUpdate.current < UPDATE_MS / 1000) return;
     lastUpdate.current = state.clock.elapsedTime;
     
-    const store = useGameStore.getState();
     const [px, _py, pz] = store.playerPosition;
     const placedBlocks = store.placedBlocks;
     const draggableLogs = store.draggableLogs;
@@ -177,8 +180,10 @@ export function MinimapHUD() {
   // The CSS DOM overlay starts at top: 100, left: 16.
   // The DOM overlay has a stats panel that is ~24px tall before the image starts.
   // The CSS also has a 4px border.
-  const paddingLeft = 16 + 4; 
-  const paddingTop = 100 + 30 + 4; // 100 absolute offset + 30 panel height + 4 border
+  if (gameState !== 'playing') return null;
+
+  const paddingLeft = (isCompactLandscape ? 12 : 16) + 4;
+  const paddingTop = isCompactLandscape ? (54 + 28 + 4) : (100 + 30 + 4);
   const x = (VISUAL_SIZE / 2) + paddingLeft; 
   const y = -(VISUAL_SIZE / 2) - paddingTop;
 

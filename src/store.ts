@@ -168,7 +168,12 @@ export interface ParticleEmitter {
 }
 
 interface GameState {
-  gameState: 'start_menu' | 'playing' | 'paused';
+  gameState: 'start_menu' | 'playing' | 'paused' | 'report';
+  flyoverSegment: number;
+  flyoverProgress: number;
+  flyoverComplete: boolean;
+  flyoverSeekToken: number;
+  savedReportPlayerPosition: [number, number, number] | null;
   inventory: {
     sticks: number;
     mud: number;
@@ -212,7 +217,11 @@ interface GameState {
   setAutopilot: (val: boolean) => void;
   setAIState: (val: string) => void;
   setAITarget: (val: [number, number, number] | null) => void;
-  setGameState: (state: 'start_menu' | 'playing' | 'paused') => void;
+  setGameState: (state: 'start_menu' | 'playing' | 'paused' | 'report') => void;
+  setFlyoverState: (segment: number, progress: number, complete?: boolean) => void;
+  jumpToFlyoverSegment: (segment: number) => void;
+  startReport: () => void;
+  exitReport: () => void;
   updateTimeOfDay: (dt: number) => void;
   triggerEcologyTick: () => void;
   updateMaxWaterCoverage: (val: number) => void;
@@ -250,6 +259,11 @@ interface GameState {
 
 export const useGameStore = create<GameState>((set, get) => ({
   gameState: 'start_menu',
+  flyoverSegment: 0,
+  flyoverProgress: 0,
+  flyoverComplete: false,
+  flyoverSeekToken: 0,
+  savedReportPlayerPosition: null,
   inventory: {
     sticks: 0,
     mud: 0,
@@ -299,6 +313,35 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     set({ gameState: state });
   },
+
+  setFlyoverState: (segment, progress, complete = false) => set({
+    flyoverSegment: segment,
+    flyoverProgress: progress,
+    flyoverComplete: complete,
+  }),
+
+  jumpToFlyoverSegment: (segment) => set((state) => ({
+    flyoverSegment: Math.max(0, Math.min(3, segment)),
+    flyoverProgress: 0,
+    flyoverComplete: false,
+    flyoverSeekToken: state.flyoverSeekToken + 1,
+  })),
+
+  startReport: () => set((state) => ({
+    savedReportPlayerPosition: state.savedReportPlayerPosition ?? [...state.playerPosition] as [number, number, number],
+    flyoverSegment: 0,
+    flyoverProgress: 0,
+    flyoverComplete: false,
+    flyoverSeekToken: state.flyoverSeekToken + 1,
+    gameState: 'report',
+  })),
+
+  exitReport: () => set((state) => ({
+    playerPosition: state.savedReportPlayerPosition ?? state.playerPosition,
+    savedReportPlayerPosition: null,
+    flyoverComplete: false,
+    gameState: 'playing',
+  })),
   
   updateTimeOfDay: (dt) => set((state) => {
     // 75% Day / 25% Night mapping

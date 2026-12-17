@@ -64,9 +64,191 @@
     <div class="hero">
         <h1>Beavertown World-Sim Journal</h1>
         <p>Headless A/B Ecosystem Benchmarks — Unified BeaverAI vs Pristine Control</p>
-        <p class="run-count">10 experiment(s) recorded</p>
+        <p class="run-count">11 experiment(s) recorded</p>
     </div>
     
+    
+    <div class="experiment" id="exp-011_hydrodynamic_food_web">
+        <div class="exp-header">
+            <div class="exp-number">#11</div>
+            <div>
+                <h2>011: Hydrodynamic Food Web (Rheotaxis, Fry-Adult Nursery & Predator-Prey)</h2>
+                <p class="exp-desc">60-min dual-engine A/B benchmark with fish rheotaxis/advection/washout, fry->juvenile->adult calm-pond spawning, otter satiety/hunting/pup-recruitment/emigration, frog prey-switching, and trophic cascade telemetry.</p>
+                <p class="exp-ts">2026-12-16T19:12:53Z</p>
+            </div>
+        </div>
+        
+        <div class='changes'><h3>Changes</h3><ul><li>src/utils/wildlifeEngine.ts & wildlifeConfig.ts: positive rheotaxis, stage maxSwimSpeed & scale, eddy-seeking, washout export, calm-pond fry spawning</li><li>src/utils/wildlifeEngine.ts: otter energy/satiety, pup recruitment, frog prey-switching, starvation emigration, gradual turtle/frog recruitment, valley-linked bears & orcas</li><li>app/npc-sim.web.tsx & scripts/build_journal.py: 3 new Ecology Lab Chart.js panels (Predator-Prey, Nursery vs Washout, Wetland Maturity)</li></ul></div>
+        
+        <div class="delta-bar">
+            <div class="delta-item">
+                <span class="delta-label">Water</span>
+                <span class="delta-pos">+3807 m³</span>
+            </div>
+            <div class="delta-item">
+                <span class="delta-label">Lilies</span>
+                <span class="delta-neg">-1</span>
+            </div>
+            <div class="delta-item">
+                <span class="delta-label">Cattails</span>
+                <span class="delta-neg">-15</span>
+            </div>
+            <div class="delta-item">
+                <span class="delta-label">Trees</span>
+                <span class="delta-pos">+31</span>
+            </div>
+            
+            <div class="delta-item">
+                <span class="delta-label">Wildlife</span>
+                <span class="delta-pos">+1</span>
+            </div>
+        </div>
+        
+        <div class="chart-grid">
+            <div class="chart-card">
+                <h3>Water Volume (m³)</h3>
+                <div class="chart-box"><canvas id="water_011_hydrodynamic_food_web"></canvas></div>
+            </div>
+            <div class="chart-card">
+                <h3>Tree Population</h3>
+                <div class="chart-box"><canvas id="trees_011_hydrodynamic_food_web"></canvas></div>
+            </div>
+            <div class="chart-card">
+                <h3>Lilies</h3>
+                <div class="chart-box"><canvas id="lilies_011_hydrodynamic_food_web"></canvas></div>
+            </div>
+            <div class="chart-card">
+                <h3>Cattails</h3>
+                <div class="chart-box"><canvas id="cattails_011_hydrodynamic_food_web"></canvas></div>
+            </div>
+        </div>
+        
+        
+        <div class="chart-grid">
+            <div class="chart-card">
+                <h3>Wildlife Biodiversity (Total River/Pond: Beaver vs Control)</h3>
+                <div class="chart-box"><canvas id="wildlife_total_011_hydrodynamic_food_web"></canvas></div>
+            </div>
+            <div class="chart-card">
+                <h3>Beaver World Species Breakdown (Fish / Frogs / Turtles / Otters)</h3>
+                <div class="chart-box"><canvas id="wildlife_species_011_hydrodynamic_food_web"></canvas></div>
+            </div>
+        </div>
+        <div class="chart-grid">
+            <div class="chart-card">
+                <h3>Predator-Prey Dynamics (Fish Fry / Adults vs. Otters &amp; Satiety %)</h3>
+                <div class="chart-box"><canvas id="foodweb_pred_011_hydrodynamic_food_web"></canvas></div>
+            </div>
+            <div class="chart-card">
+                <h3>Nursery Recruitment vs. Washout (Spawned vs. Washed Out)</h3>
+                <div class="chart-box"><canvas id="foodweb_nursery_011_hydrodynamic_food_web"></canvas></div>
+            </div>
+        </div>
+        <div class="chart-grid">
+            <div class="chart-card" style="grid-column: span 2;">
+                <h3>Wetland Maturity / Trophic Cascade Index (Beaver vs. Control)</h3>
+                <div class="chart-box"><canvas id="foodweb_maturity_011_hydrodynamic_food_web"></canvas></div>
+            </div>
+        </div>
+        
+        <div class="bottom-row">
+            <div class="chart-card pie-card">
+                <h3>AI Time Allocation</h3>
+                <div class="pie-box"><canvas id="pie_011_hydrodynamic_food_web"></canvas></div>
+            </div>
+            <div class="stats-card">
+                <h3>Game Stats</h3>
+                <div class="stat-row"><span>Trees Felled</span><span class="stat-val">2</span></div>
+                <div class="stat-row"><span>Massive Oaks</span><span class="stat-val">2</span></div>
+                <div class="stat-row"><span>Mud Packed</span><span class="stat-val">115</span></div>
+                <div class="stat-row"><span>Sticks Placed</span><span class="stat-val">9</span></div>
+                <div class="stat-row"><span>Snacks Eaten</span><span class="stat-val">13</span></div>
+                
+                <div class="stat-row"><span>Fish Eaten (Otters)</span><span class="stat-val">333</span></div>
+                <div class="stat-row"><span>Otter River Hops</span><span class="stat-val">898</span></div>
+                <div class="stat-row"><span>Frogs Eaten (Prey Switch)</span><span class="stat-val">53</span></div>
+                <div class="stat-row"><span>Fish Fry Spawned (B/C)</span><span class="stat-val">355 / 664</span></div>
+                <div class="stat-row"><span>Fish Washed Out (B/C)</span><span class="stat-val">0 / 34</span></div>
+            </div>
+        </div>
+        
+        
+    </div>
+    
+    <script>
+    (function() {
+        const L = ["Min 1", "Min 2", "Min 3", "Min 4", "Min 5", "Min 6", "Min 7", "Min 8", "Min 9", "Min 10", "Min 11", "Min 12", "Min 13", "Min 14", "Min 15", "Min 16", "Min 17", "Min 18", "Min 19", "Min 20", "Min 21", "Min 22", "Min 23", "Min 24", "Min 25", "Min 26", "Min 27", "Min 28", "Min 29", "Min 30", "Min 31", "Min 32", "Min 33", "Min 34", "Min 35", "Min 36", "Min 37", "Min 38", "Min 39", "Min 40", "Min 41", "Min 42", "Min 43", "Min 44", "Min 45", "Min 46", "Min 47", "Min 48", "Min 49", "Min 50", "Min 51", "Min 52", "Min 53", "Min 54", "Min 55", "Min 56", "Min 57", "Min 58", "Min 59", "Min 60"];
+        const opts = {
+            responsive: true, maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { labels: { color: '#e2e8f0', font: { family: 'Inter', size: 11 } } } },
+            scales: {
+                x: { ticks: { color: '#64748b', maxTicksLimit: 10 }, grid: { color: 'rgba(51,65,85,0.3)' } },
+                y: { ticks: { color: '#64748b' }, grid: { color: 'rgba(51,65,85,0.3)' } }
+            }
+        };
+        const mkLine = (id, bData, cData, bColor, label) => {
+            new Chart(document.getElementById(id), {
+                type: 'line', data: {
+                    labels: L,
+                    datasets: [
+                        { label: 'Beaver '+label, data: bData, borderColor: bColor, backgroundColor: bColor+'22', borderWidth: 2, tension: 0.3, fill: true, pointRadius: 1.5 },
+                        { label: 'Control '+label, data: cData, borderColor: '#64748b', borderDash: [4,4], borderWidth: 1.5, tension: 0.3, pointRadius: 0 }
+                    ]
+                }, options: opts
+            });
+        };
+        mkLine('water_011_hydrodynamic_food_web', [11083, 10737, 10886, 11494, 11996, 12607, 13059, 13370, 13599, 13789, 13954, 14099, 14220, 14315, 14393, 14455, 14502, 14542, 14572, 14592, 14609, 14622, 14632, 14640, 14647, 14652, 14656, 14659, 14661, 14664, 14666, 14668, 14670, 14671, 14673, 14674, 14675, 14676, 14677, 14678, 14678, 14679, 14679, 14679, 14679, 14679, 14679, 14679, 14680, 14680, 14680, 14680, 14680, 14680, 14680, 14680, 14680, 14680, 14680, 14680], [11338, 10971, 10867, 10853, 10922, 10937, 10883, 10843, 10817, 10809, 10810, 10816, 10824, 10831, 10839, 10845, 10850, 10854, 10858, 10861, 10863, 10864, 10866, 10867, 10868, 10869, 10870, 10871, 10872, 10872, 10872, 10872, 10872, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873, 10873], '#0ea5e9', '(m³)');
+        mkLine('trees_011_hydrodynamic_food_web', [124, 124, 124, 124, 124, 136, 136, 136, 136, 136, 166, 166, 166, 166, 166, 202, 201, 201, 201, 201, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207, 207], [114, 114, 114, 114, 114, 126, 126, 126, 126, 126, 136, 136, 136, 136, 136, 147, 147, 147, 147, 147, 152, 152, 152, 152, 152, 158, 158, 158, 158, 158, 159, 159, 159, 159, 159, 164, 164, 164, 164, 164, 167, 167, 167, 167, 167, 171, 171, 171, 171, 171, 173, 173, 173, 173, 173, 176, 176, 176, 176, 176], '#22c55e', '');
+        mkLine('lilies_011_hydrodynamic_food_web', [51, 51, 51, 51, 51, 68, 68, 68, 65, 65, 69, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68], [56, 56, 56, 56, 56, 62, 62, 62, 62, 62, 67, 67, 67, 67, 67, 67, 67, 67, 67, 67, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69, 69], '#67e8f9', '');
+        mkLine('cattails_011_hydrodynamic_food_web', [40, 39, 39, 39, 39, 45, 45, 45, 45, 44, 50, 49, 49, 49, 49, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47, 47], [48, 48, 48, 48, 48, 52, 52, 52, 52, 52, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 59, 59, 59, 59, 59, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 61, 61, 61, 61, 61, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62, 62], '#fde047', '');
+        
+        mkLine('wildlife_total_011_hydrodynamic_food_web', [84, 83, 84, 80, 83, 86, 85, 85, 83, 83, 86, 86, 85, 84, 86, 83, 85, 79, 82, 84, 86, 79, 79, 80, 79, 77, 78, 78, 79, 80, 76, 79, 77, 76, 77, 77, 80, 79, 77, 80, 78, 78, 78, 78, 80, 80, 78, 79, 77, 79, 78, 79, 78, 79, 78, 80, 78, 80, 80, 79], [85, 84, 82, 79, 84, 84, 86, 84, 84, 86, 85, 83, 84, 86, 81, 46, 85, 79, 79, 78, 78, 78, 78, 78, 80, 80, 79, 77, 79, 76, 79, 77, 80, 77, 77, 77, 77, 79, 79, 78, 77, 76, 79, 78, 80, 79, 80, 79, 79, 78, 79, 78, 77, 79, 80, 79, 79, 78, 77, 78], '#f472b6', 'Wildlife');
+        new Chart(document.getElementById('wildlife_species_011_hydrodynamic_food_web'), {
+            type: 'line', data: {
+                labels: L,
+                datasets: [
+                    { label: 'Fish', data: [48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 47, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48], borderColor: '#38bdf8', borderWidth: 2, tension: 0.3, pointRadius: 1 },
+                    { label: 'Frogs', data: [20, 20, 19, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 18, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20], borderColor: '#4ade80', borderWidth: 2, tension: 0.3, pointRadius: 1 },
+                    { label: 'Turtles', data: [8, 7, 9, 5, 7, 10, 9, 9, 7, 7, 10, 10, 10, 8, 10, 9, 9, 9, 9, 8, 10, 9, 9, 10, 10, 7, 8, 8, 9, 10, 7, 9, 8, 6, 7, 7, 10, 9, 8, 10, 9, 8, 8, 8, 10, 10, 9, 9, 8, 9, 8, 9, 8, 9, 9, 10, 9, 10, 10, 9], borderColor: '#14b8a6', borderWidth: 2, tension: 0.3, pointRadius: 1 },
+                    { label: 'Otters', data: [8, 8, 8, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 2, 5, 8, 8, 2, 2, 2, 1, 2, 2, 2, 2, 2, 1, 2, 1, 2, 2, 2, 2, 2, 1, 2, 1, 2, 2, 2, 2, 2, 1, 2, 1, 2, 2, 2, 2, 2, 1, 2, 1, 2, 2, 2], borderColor: '#f59e0b', borderWidth: 2, tension: 0.3, pointRadius: 1 }
+                ]
+            }, options: opts
+        });
+        new Chart(document.getElementById('foodweb_pred_011_hydrodynamic_food_web'), {
+            type: 'line', data: {
+                labels: L,
+                datasets: [
+                    { label: 'Fish Fry', data: [4, 7, 2, 5, 6, 4, 2, 2, 2, 4, 4, 2, 5, 1, 2, 0, 0, 0, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], borderColor: '#7dd3fc', borderWidth: 1.5, tension: 0.3, pointRadius: 1 },
+                    { label: 'Fish Adults', data: [38, 34, 43, 42, 40, 42, 46, 45, 44, 44, 43, 40, 41, 45, 46, 48, 48, 48, 46, 44, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48], borderColor: '#0284c7', borderWidth: 2, tension: 0.3, pointRadius: 1 },
+                    { label: 'Otters', data: [8, 8, 8, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 2, 5, 8, 8, 2, 2, 2, 1, 2, 2, 2, 2, 2, 1, 2, 1, 2, 2, 2, 2, 2, 1, 2, 1, 2, 2, 2, 2, 2, 1, 2, 1, 2, 2, 2, 2, 2, 1, 2, 1, 2, 2, 2], borderColor: '#f59e0b', borderWidth: 2, tension: 0.3, pointRadius: 1 },
+                    { label: 'Otter Satiety %', data: [83, 94, 58, 63, 87, 66, 68, 69, 63, 81, 60, 82, 78, 75, 48, 42, 21, 48, 52, 73, 18, 39, 45, 31, 13, 13, 22, 31, 40, 49, 48, 32, 15, 15, 23, 32, 41, 50, 49, 33, 16, 15, 24, 32, 42, 51, 50, 34, 17, 16, 24, 33, 43, 52, 50, 34, 18, 16, 25, 33], borderColor: '#fb7185', borderDash: [3,3], borderWidth: 1.5, tension: 0.3, pointRadius: 0 }
+                ]
+            }, options: opts
+        });
+        new Chart(document.getElementById('foodweb_nursery_011_hydrodynamic_food_web'), {
+            type: 'line', data: {
+                labels: L,
+                datasets: [
+                    { label: 'Beaver Spawned', data: [56, 92, 106, 118, 146, 160, 180, 198, 215, 242, 256, 282, 300, 322, 326, 331, 331, 331, 336, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355, 355], borderColor: '#34d399', borderWidth: 2, tension: 0.3, pointRadius: 1 },
+                    { label: 'Control Spawned', data: [54, 106, 139, 151, 175, 201, 229, 257, 307, 358, 401, 447, 493, 560, 610, 618, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664, 664], borderColor: '#64748b', borderDash: [4,4], borderWidth: 1.5, tension: 0.3, pointRadius: 0 },
+                    { label: 'Beaver Washed Out', data: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], borderColor: '#f97316', borderWidth: 2, tension: 0.3, pointRadius: 1 },
+                    { label: 'Control Washed Out', data: [0, 4, 5, 6, 6, 6, 8, 9, 10, 16, 16, 16, 18, 29, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 34], borderColor: '#ef4444', borderDash: [4,4], borderWidth: 1.5, tension: 0.3, pointRadius: 0 }
+                ]
+            }, options: opts
+        });
+        mkLine('foodweb_maturity_011_hydrodynamic_food_web', [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100], [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 97, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100], '#a78bfa', 'Maturity');
+        
+        const aiColors = ['#f43f5e','#ec4899','#d946ef','#a855f7','#8b5cf6','#6366f1','#3b82f6','#0ea5e9','#06b6d4','#14b8a6','#10b981','#22c55e','#84cc16'];
+        new Chart(document.getElementById('pie_011_hydrodynamic_food_web'), {
+            type: 'doughnut', data: {
+                labels: ["IDLE", "FIND_TREE", "CHOP_TREE", "WAIT_LOG", "DELIVER_WATER", "FORTIFY_DAM", "GATHER_MUD", "FIND_LOG", "PLAY", "EAT", "EXPLORE", "EXPLORE_FOR_FOOD"],
+                datasets: [{ data: ["11.1", "3.6", "12.1", "3.3", "6.3", "155.7", "96.0", "0.8", "365.3", "102.1", "539.3", "2304.1"], backgroundColor: aiColors.slice(0,12), borderWidth: 2, borderColor: '#1e293b' }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#e2e8f0', font: { family: 'Inter', size: 10 }, padding: 8 } } } }
+        });
+    })();
+    </script>
     
     <div class="experiment" id="exp-010_beaver_water_rise_android_perf">
         <div class="exp-header">

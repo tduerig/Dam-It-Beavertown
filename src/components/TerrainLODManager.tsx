@@ -33,7 +33,10 @@ function fillChunkVertices(
   pos: Float32Array,
   colors: Float32Array,
   normals: Float32Array,
+  indices: Uint32Array,
   vertexOffset: number,
+  vertexBase: number,
+  indexOffset: number,
   chunkX: number,
   chunkZ: number,
   segments: number,
@@ -73,27 +76,67 @@ function fillChunkVertices(
     colors[vi + 2] = _color.b;
   }
 
-  // Compute smooth analytical normals directly from the chunk's populated height grid (0 extra getTerrainHeight calls)
+  // Compute smooth analytical normals; sample 1-vertex outer border for seamless cross-chunk lighting
   const cols = segments + 1;
   const stride = cols * 3;
-  const step = (CHUNK_SIZE + 0.5) / segments;
+  const step = CHUNK_SIZE / segments;
+  const invTwoStep = 1.0 / (2.0 * step);
   for (let iz = 0; iz <= segments; iz++) {
     const rowBase = vertexOffset + iz * stride;
-    const dzSpan = iz > 0 && iz < segments ? 2.0 * step : step;
-    const invDz = 1.0 / dzSpan;
     for (let ix = 0; ix <= segments; ix++) {
       const vi = rowBase + ix * 3;
-      const dxSpan = ix > 0 && ix < segments ? 2.0 * step : step;
-      const hL = ix > 0 ? pos[vi - 3 + 1] : pos[vi + 1];
-      const hR = ix < segments ? pos[vi + 3 + 1] : pos[vi + 1];
-      const hD = iz > 0 ? pos[vi - stride + 1] : pos[vi + 1];
-      const hU = iz < segments ? pos[vi + stride + 1] : pos[vi + 1];
-      const nx = (hL - hR) / dxSpan;
-      const nz = (hD - hU) * invDz;
+      const wx = pos[vi];
+      const wz = pos[vi + 2];
+      const hL = ix > 0 ? pos[vi - 3 + 1] : getTerrainHeight(wx - step, wz);
+      const hR = ix < segments ? pos[vi + 3 + 1] : getTerrainHeight(wx + step, wz);
+      const hD = iz > 0 ? pos[vi - stride + 1] : getTerrainHeight(wx, wz - step);
+      const hU = iz < segments ? pos[vi + stride + 1] : getTerrainHeight(wx, wz + step);
+      const nx = (hL - hR) * invTwoStep;
+      const nz = (hD - hU) * invTwoStep;
       const invLen = 1.0 / Math.sqrt(nx * nx + 1.0 + nz * nz);
       normals[vi]     = nx * invLen;
       normals[vi + 1] = invLen;
       normals[vi + 2] = nz * invLen;
+    }
+  }
+
+  // Elevation-aligned (contour-following) quad triangulation: split along smaller height-delta diagonal
+  let iPtr = indexOffset;
+  for (let iz = 0; iz < segments; iz++) {
+    const rowV = iz * cols;
+    for (let ix = 0; ix < segments; ix++) {
+      const tlLocal = rowV + ix;
+      const trLocal = tlLocal + 1;
+      const blLocal = tlLocal + cols;
+      const brLocal = blLocal + 1;
+
+      const hTL = pos[vertexOffset + tlLocal * 3 + 1];
+      const hTR = pos[vertexOffset + trLocal * 3 + 1];
+      const hBL = pos[vertexOffset + blLocal * 3 + 1];
+      const hBR = pos[vertexOffset + brLocal * 3 + 1];
+
+      const tl = vertexBase + tlLocal;
+      const tr = vertexBase + trLocal;
+      const bl = vertexBase + blLocal;
+      const br = vertexBase + brLocal;
+
+      if (Math.abs(hTL - hBR) <= Math.abs(hTR - hBL)) {
+        // Split along TL-BR diagonal (CCW +Y)
+        indices[iPtr++] = tl;
+        indices[iPtr++] = bl;
+        indices[iPtr++] = br;
+        indices[iPtr++] = tl;
+        indices[iPtr++] = br;
+        indices[iPtr++] = tr;
+      } else {
+        // Split along TR-BL diagonal (CCW +Y)
+        indices[iPtr++] = tl;
+        indices[iPtr++] = bl;
+        indices[iPtr++] = tr;
+        indices[iPtr++] = tr;
+        indices[iPtr++] = bl;
+        indices[iPtr++] = br;
+      }
     }
   }
 }
@@ -133,7 +176,8 @@ function MergedTerrainRing({ minRadius, maxRadius, segments }: RingProps) {
       }
     }
 
-    const template = new THREE.PlaneGeometry(CHUNK_SIZE + 0.5, CHUNK_SIZE + 0.5, segments, segments);
+    // Exact CHUNK_SIZE (40.0m) aligns Ring 0 1.0m grid 1-to-1 with WaterEngine & eliminates 0.5m overlap Z-fighting
+    const template = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, segments, segments);
     template.rotateX(-Math.PI / 2);
     
     const tPos = template.attributes.position.array as Float32Array;
@@ -170,7 +214,7 @@ function MergedTerrainRing({ minRadius, maxRadius, segments }: RingProps) {
 
   useFrame(() => {
     const state = useGameStore.getState();
-    if (state.gameState !== 'playing' && state.gameState !== 'paused') return;
+    if (state.gameState !== 'playing' && state.gameState !== 'paused' && state.gameState !== 'report') return;
 
     const cx = Math.floor((state.playerPosition[0] + CHUNK_SIZE / 2) / CHUNK_SIZE);
     const cz = Math.floor((state.playerPosition[2] + CHUNK_SIZE / 2) / CHUNK_SIZE);
@@ -245,9 +289,11 @@ function MergedTerrainRing({ minRadius, maxRadius, segments }: RingProps) {
     const posAttr = geometry.attributes.position as THREE.BufferAttribute;
     const colAttr = geometry.attributes.color as THREE.BufferAttribute;
     const normAttr = geometry.attributes.normal as THREE.BufferAttribute;
+    const idxAttr = geometry.index as THREE.BufferAttribute;
 
     let anyDirty = false;
     const vertsPerChunk = (segments + 1) * (segments + 1);
+    const indicesPerChunk = segments * segments * 6;
 
     for (let i = 0; i < slots.length; i++) {
       const entry = slots[i];
@@ -259,12 +305,17 @@ function MergedTerrainRing({ minRadius, maxRadius, segments }: RingProps) {
       const mudDirty = !isNewSlot && isMudChunkDirty(kcx, kcz, entry.mudStamp);
 
       if (terrainDirty || mudDirty) {
-        const vOffset = entry.slot * vertsPerChunk * 3;
+        const vBase = entry.slot * vertsPerChunk;
+        const vOffset = vBase * 3;
+        const iOffset = entry.slot * indicesPerChunk;
         fillChunkVertices(
           posAttr.array as Float32Array,
           colAttr.array as Float32Array,
           normAttr.array as Float32Array,
+          idxAttr.array as Uint32Array,
           vOffset,
+          vBase,
+          iOffset,
           kcx,
           kcz,
           segments,
@@ -281,6 +332,7 @@ function MergedTerrainRing({ minRadius, maxRadius, segments }: RingProps) {
       posAttr.needsUpdate = true;
       colAttr.needsUpdate = true;
       normAttr.needsUpdate = true;
+      idxAttr.needsUpdate = true;
       geometry.computeBoundingSphere();
     }
   });

@@ -5,6 +5,7 @@ import { QualityLevel } from './qualityTier';
 import {
   WILDLIFE_POOL_CAPS,
   POND_HYDROLOGY,
+  FISH_STAGES,
   SPECIES_CONFIGS,
   getSpeciesCap,
 } from './wildlifeConfig';
@@ -33,6 +34,8 @@ export type FishState = 'school' | 'dart' | 'flee' | 'jump' | 'stranded';
 export type FrogState = 'rest' | 'croak' | 'leap';
 export type TurtleState = 'paddle' | 'bask';
 export type OtterState = 'frolic' | 'hunt' | 'eat' | 'hop';
+export type GullState = 'glide' | 'swoop';
+export type SealState = 'bask' | 'swim';
 
 export interface WildlifeEntity {
   active: boolean;
@@ -64,6 +67,31 @@ export interface WildlifeEntity {
   arcProgress: number;
   arcDuration: number;
   arcHeight: number;
+  /** Hydrodynamic food-web scalars (zero-GC pre-allocated) */
+  energy: number;
+  age: number;
+  /** 0 = fry / pup, 1 = juvenile, 2 = adult */
+  stage: number;
+}
+
+export interface WildlifeTelemetry {
+  fish: number;
+  fishFry: number;
+  fishAdult: number;
+  frog: number;
+  turtle: number;
+  otter: number;
+  bear: number;
+  orca: number;
+  gull: number;
+  seal: number;
+  fishEaten: number;
+  frogsEaten: number;
+  otterHops: number;
+  fishSpawned: number;
+  fishWashedOut: number;
+  avgOtterEnergy: number;
+  wetlandMaturity: number;
 }
 
 export interface WildlifeEvent {
@@ -81,8 +109,11 @@ export interface WildlifeWorldQuery {
   getWaterDepth: (x: number, z: number) => number;
   getSurfaceHeight: (x: number, z: number) => number;
   getWaterSpeedSq: (x: number, z: number) => number;
+  getFlowVelocity?: (x: number, z: number) => { x: number; z: number };
   getAllFloraChunks: () => FloraItem[][];
 }
+
+const _flowFallback = { x: 0, z: 0 };
 
 const DEFAULT_WORLD_QUERY: WildlifeWorldQuery = {
   getTerrainHeight,
@@ -94,6 +125,7 @@ const DEFAULT_WORLD_QUERY: WildlifeWorldQuery = {
     const v = waterEngine.getVelocity(x, z);
     return v.x * v.x + v.z * v.z;
   },
+  getFlowVelocity: (x, z) => waterEngine.getVelocity(x, z),
   getAllFloraChunks: () => floraCache.getAllChunks(),
 };
 
@@ -127,6 +159,9 @@ function createEmptyEntity(): WildlifeEntity {
     arcProgress: 0,
     arcDuration: 0.6,
     arcHeight: 1.0,
+    energy: 0.65,
+    age: 0,
+    stage: 2,
   };
 }
 
@@ -178,6 +213,8 @@ export class WildlifeEngine {
   readonly frogs: WildlifeEntity[];
   readonly turtles: WildlifeEntity[];
   readonly otters: WildlifeEntity[];
+  readonly gulls: WildlifeEntity[];
+  readonly seals: WildlifeEntity[];
 
   // Flat pre-allocated lilypad coordinate cache [x0, y0, z0, x1, y1, z1, ...]
   private readonly lilyCoords = new Float32Array(MAX_CACHED_LILIES * 3);
@@ -200,10 +237,35 @@ export class WildlifeEngine {
   renderStamp = 0;
   lastTickMs = 0;
   fishEatenCount = 0;
+  frogsEatenCount = 0;
   fishJumpCount = 0;
+  fishSpawnedCount = 0;
+  fishWashedOutCount = 0;
   otterHopCount = 0;
   orcaBreachCount = 0;
   frogLeapCount = 0;
+  private cachedAdultFishCount = 0;
+  private cachedActiveFishCount = 0;
+  private otterRecolonizeTimer = 0;
+  private readonly telemetrySnapshot: WildlifeTelemetry = {
+    fish: 0,
+    fishFry: 0,
+    fishAdult: 0,
+    frog: 0,
+    turtle: 0,
+    otter: 0,
+    bear: 0,
+    orca: 0,
+    gull: 0,
+    seal: 0,
+    fishEaten: 0,
+    frogsEaten: 0,
+    otterHops: 0,
+    fishSpawned: 0,
+    fishWashedOut: 0,
+    avgOtterEnergy: 0,
+    wetlandMaturity: 0,
+  };
 
   constructor(worldQuery: WildlifeWorldQuery = DEFAULT_WORLD_QUERY) {
     this.world = worldQuery;
@@ -213,6 +275,8 @@ export class WildlifeEngine {
     this.frogs = Array.from({ length: WILDLIFE_POOL_CAPS.frog }, createEmptyEntity);
     this.turtles = Array.from({ length: WILDLIFE_POOL_CAPS.turtle }, createEmptyEntity);
     this.otters = Array.from({ length: WILDLIFE_POOL_CAPS.otter }, createEmptyEntity);
+    this.gulls = Array.from({ length: WILDLIFE_POOL_CAPS.gull }, createEmptyEntity);
+    this.seals = Array.from({ length: WILDLIFE_POOL_CAPS.seal }, createEmptyEntity);
     this.eventBuffer = Array.from({ length: MAX_EVENTS }, () => ({
       type: 'splash',
       x: 0,
@@ -240,11 +304,17 @@ export class WildlifeEngine {
     this.lilyRefreshTimer = 0;
     this.eventCount = 0;
     this.fishEatenCount = 0;
+    this.frogsEatenCount = 0;
     this.fishJumpCount = 0;
+    this.fishSpawnedCount = 0;
+    this.fishWashedOutCount = 0;
     this.otterHopCount = 0;
     this.orcaBreachCount = 0;
     this.frogLeapCount = 0;
-    const pools = [this.bears, this.orcas, this.fish, this.frogs, this.turtles, this.otters];
+    this.cachedAdultFishCount = 0;
+    this.cachedActiveFishCount = 0;
+    this.otterRecolonizeTimer = 0;
+    const pools = [this.bears, this.orcas, this.fish, this.frogs, this.turtles, this.otters, this.gulls, this.seals];
     for (let p = 0; p < pools.length; p++) {
       const arr = pools[p];
       for (let i = 0; i < arr.length; i++) {
@@ -252,6 +322,72 @@ export class WildlifeEngine {
       }
     }
     this.renderStamp++;
+  }
+
+  /** Reusable zero-allocation telemetry snapshot for HUDs & /npc-sim. */
+  getTelemetry(): WildlifeTelemetry {
+    let fish = 0, fishFry = 0, fishAdult = 0;
+    for (let i = 0; i < this.fish.length; i++) {
+      const f = this.fish[i];
+      if (!f.active) continue;
+      fish++;
+      if (f.stage === 0) fishFry++;
+      else if (f.stage >= 2) fishAdult++;
+    }
+    let frog = 0;
+    for (let i = 0; i < this.frogs.length; i++) if (this.frogs[i].active) frog++;
+    let turtle = 0;
+    for (let i = 0; i < this.turtles.length; i++) if (this.turtles[i].active) turtle++;
+    let otter = 0, otterEnergySum = 0;
+    for (let i = 0; i < this.otters.length; i++) {
+      const o = this.otters[i];
+      if (!o.active) continue;
+      otter++;
+      otterEnergySum += o.energy;
+    }
+    let bear = 0;
+    for (let i = 0; i < this.bears.length; i++) if (this.bears[i].active) bear++;
+    let orca = 0;
+    for (let i = 0; i < this.orcas.length; i++) if (this.orcas[i].active) orca++;
+    let gull = 0;
+    for (let i = 0; i < this.gulls.length; i++) if (this.gulls[i].active) gull++;
+    let seal = 0;
+    for (let i = 0; i < this.seals.length; i++) if (this.seals[i].active) seal++;
+
+    const avgOtterEnergy = otter > 0 ? Math.round((otterEnergySum / otter) * 100) / 100 : 0;
+    const rawMaturity = fishAdult * 1.4 + fishFry * 0.6 + frog * 1.8 + turtle * 2.5 + otter * 3.5 * Math.max(0.2, avgOtterEnergy);
+    const wetlandMaturity = Math.round(clamp(rawMaturity, 0, 100));
+
+    const snap = this.telemetrySnapshot;
+    snap.fish = fish;
+    snap.fishFry = fishFry;
+    snap.fishAdult = fishAdult;
+    snap.frog = frog;
+    snap.turtle = turtle;
+    snap.otter = otter;
+    snap.bear = bear;
+    snap.orca = orca;
+    snap.gull = gull;
+    snap.seal = seal;
+    snap.fishEaten = this.fishEatenCount;
+    snap.frogsEaten = this.frogsEatenCount;
+    snap.otterHops = this.otterHopCount;
+    snap.fishSpawned = this.fishSpawnedCount;
+    snap.fishWashedOut = this.fishWashedOutCount;
+    snap.avgOtterEnergy = avgOtterEnergy;
+    snap.wetlandMaturity = wetlandMaturity;
+    return snap;
+  }
+
+  /** Zero-GC flow velocity lookup with downstream +Z fallback for mock worlds. */
+  private getFlow(x: number, z: number): { x: number; z: number } {
+    if (this.world.getFlowVelocity) {
+      return this.world.getFlowVelocity(x, z);
+    }
+    const sq = this.world.getWaterSpeedSq(x, z);
+    _flowFallback.x = 0;
+    _flowFallback.z = sq > 0 ? Math.sqrt(sq) : 0;
+    return _flowFallback;
   }
 
   /** Drain events emitted since last drain (zero allocation, caller iterates [0..count-1]). */
@@ -346,6 +482,8 @@ export class WildlifeEngine {
     this.refreshLilyCache();
     this.spawnInitialBears();
     this.spawnInitialOrcas();
+    this.spawnInitialGulls();
+    this.spawnInitialSeals();
     this.spawnInitialOtters(playerX, playerZ);
     this.spawnInitialFish(playerX, playerZ);
     this.spawnInitialPondLife(playerX, playerZ);
@@ -390,23 +528,23 @@ export class WildlifeEngine {
     }
   }
 
-  /** Clamp an estuary X coordinate toward the deep channel so orcas never clip hills/terrain. */
+  /** Clamp an estuary X coordinate toward the deep channel for initial spawn placement. */
   private clampEstuarySafeX(candX: number, z: number, waterY: number): number {
     const riverX = this.world.getRiverCenter(z);
     let x = candX;
-    for (let step = 0; step < 4; step++) {
-      if (this.world.getTerrainHeight(x, z) <= waterY - 1.5) return x;
+    for (let step = 0; step < 5; step++) {
+      if (this.world.getTerrainHeight(x, z) <= waterY - 2.6) return x;
       x = riverX + (x - riverX) * 0.5;
     }
     return riverX;
   }
 
   private spawnOrcaSlot(i: number) {
-    const zAnchors = [165, 195, 228, 260];
+    const zAnchors = [158, 178, 198, 212];
     const e = this.orcas[i];
-    const z = zAnchors[i % zAnchors.length] + (this.rng() - 0.5) * 16;
+    const z = zAnchors[i % zAnchors.length] + (this.rng() - 0.5) * 12;
     const riverX = this.world.getRiverCenter(z);
-    const rawX = riverX + (this.rng() - 0.5) * 28;
+    const rawX = riverX + (this.rng() - 0.5) * 20;
     const waterY = this.getLiveWaterHeight(riverX, z);
     const x = this.clampEstuarySafeX(rawX, z, waterY);
 
@@ -436,6 +574,82 @@ export class WildlifeEngine {
     const cap = getSpeciesCap('orca', this.simQuality);
     for (let i = 0; i < cap; i++) {
       this.spawnOrcaSlot(i);
+    }
+  }
+
+  private spawnGullSlot(i: number) {
+    const zAnchors = [132, 150, 168, 186, 204, 222, 240, 145, 175, 212];
+    const e = this.gulls[i];
+    const z = zAnchors[i % zAnchors.length] + (this.rng() - 0.5) * 16;
+    const riverX = this.world.getRiverCenter(z);
+    const x = riverX + (this.rng() - 0.5) * 44;
+    const baseY = -15 + 9 + (i % 5) * 2.2;
+
+    e.active = true;
+    e.x = x;
+    e.y = baseY;
+    e.z = z;
+    e.homeX = riverX + (this.rng() - 0.5) * 16;
+    e.homeZ = z;
+    e.targetX = x;
+    e.targetY = baseY;
+    e.targetZ = z;
+    e.vx = 0;
+    e.vy = 0;
+    e.vz = 0;
+    e.yaw = this.rng() * Math.PI * 2;
+    e.pitch = 0;
+    e.roll = 0;
+    e.phase = this.rng() * Math.PI * 2;
+    e.scale = 0.85 + this.rng() * 0.3;
+    e.state = 'glide';
+    e.stateTimer = 4 + this.rng() * 6;
+    e.cooldown = 5 + this.rng() * 8;
+  }
+
+  private spawnInitialGulls() {
+    const cap = getSpeciesCap('gull', this.simQuality);
+    for (let i = 0; i < cap; i++) {
+      this.spawnGullSlot(i);
+    }
+  }
+
+  private spawnSealSlot(i: number) {
+    const zAnchors = [138, 152, 166, 180, 196, 212, 228];
+    const e = this.seals[i];
+    const z = zAnchors[i % zAnchors.length] + (this.rng() - 0.5) * 10;
+    const riverX = this.world.getRiverCenter(z);
+    const side = i % 2 === 0 ? 1 : -1;
+    // Place on shallow sandy spit / coastal bank near estuary edge
+    const x = riverX + side * (11 + this.rng() * 10);
+    const waterY = this.getLiveWaterHeight(riverX, z);
+    const ty = this.world.getTerrainHeight(x, z);
+
+    e.active = true;
+    e.x = x;
+    e.y = Math.max(ty + 0.15, waterY - 0.15);
+    e.z = z;
+    e.homeX = x;
+    e.homeZ = z;
+    e.targetX = riverX;
+    e.targetZ = z + 6;
+    e.vx = 0;
+    e.vy = 0;
+    e.vz = 0;
+    e.yaw = this.rng() * Math.PI * 2;
+    e.pitch = 0;
+    e.roll = 0;
+    e.phase = this.rng() * Math.PI * 2;
+    e.scale = 0.88 + this.rng() * 0.24;
+    e.state = ty >= waterY - 0.4 ? 'bask' : 'swim';
+    e.stateTimer = 5 + this.rng() * 7;
+    e.cooldown = 2 + this.rng() * 4;
+  }
+
+  private spawnInitialSeals() {
+    const cap = getSpeciesCap('seal', this.simQuality);
+    for (let i = 0; i < cap; i++) {
+      this.spawnSealSlot(i);
     }
   }
 
@@ -476,11 +690,16 @@ export class WildlifeEngine {
     e.groupId = groupId;
     e.targetIdx = -1;
     e.cooldown = 1.5 + this.rng() * 3.0;
+    e.energy = 0.65;
+    e.age = 0;
+    e.stage = 2;
   }
 
   private spawnInitialOtters(_playerX: number, playerZ: number) {
     const cap = getSpeciesCap('otter', this.simQuality);
-    for (let i = 0; i < cap; i++) {
+    // Start with a modest pack (half of tier cap, min 2) so populations dynamically grow or decline with prey
+    const initialCount = Math.min(cap, Math.max(2, Math.floor(cap * 0.5)));
+    for (let i = 0; i < initialCount; i++) {
       this.spawnOtterSlot(i, playerZ);
     }
   }
@@ -488,34 +707,39 @@ export class WildlifeEngine {
   private spawnInitialFish(_playerX: number, playerZ: number) {
     const cap = getSpeciesCap('fish', this.simQuality);
     const rw = this.world.getRiverWidth();
-    const initialCount = Math.min(cap, Math.max(12, Math.floor(cap * 0.75)));
+    const initialCount = Math.min(cap, Math.max(10, Math.floor(cap * 0.55)));
     for (let i = 0; i < initialCount; i++) {
-      this.spawnOneFish(i, playerZ, rw);
+      // Balanced starting cohort of fry, juveniles, and adults
+      const stage = i % 3 === 0 ? 2 : i % 3 === 1 ? 1 : 0;
+      this.spawnOneFish(i, playerZ, rw, stage);
     }
   }
 
-  private spawnOneFish(slot: number, anchorZ: number, rw: number) {
+  private spawnOneFish(slot: number, anchorZ: number, rw: number, stage: number = 2, fixedX?: number, fixedZ?: number) {
     const e = this.fish[slot];
-    let x = 0;
-    let z = 0;
+    let x = fixedX ?? 0;
+    let z = fixedZ ?? 0;
 
-    // Try up to 4 candidate spots to ensure fish spawn in water >= fishMinDepth
-    for (let attempt = 0; attempt < 4; attempt++) {
-      if (this.lilyCount > 0 && this.rng() < 0.65) {
-        const li = Math.floor(this.rng() * this.lilyCount) * 3;
-        x = this.lilyCoords[li] + (this.rng() - 0.5) * 4.5;
-        z = clamp(this.lilyCoords[li + 2] + (this.rng() - 0.5) * 4.5, -72, 140);
-      } else {
-        z = clamp(anchorZ + (this.rng() - 0.5) * 90, -70, 138);
-        const riverX = this.world.getRiverCenter(z);
-        x = riverX + (this.rng() - 0.5) * (rw * 1.1);
+    if (fixedX === undefined || fixedZ === undefined) {
+      // Try up to 4 candidate spots to ensure fish spawn in water >= fishMinDepth
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (this.lilyCount > 0 && this.rng() < 0.65) {
+          const li = Math.floor(this.rng() * this.lilyCount) * 3;
+          x = this.lilyCoords[li] + (this.rng() - 0.5) * 4.5;
+          z = clamp(this.lilyCoords[li + 2] + (this.rng() - 0.5) * 4.5, -72, 140);
+        } else {
+          z = clamp(anchorZ + (this.rng() - 0.5) * 70, -70, 130);
+          const riverX = this.world.getRiverCenter(z);
+          x = riverX + (this.rng() - 0.5) * (rw * 1.1);
+        }
+        if (this.world.getWaterDepth(x, z) >= POND_HYDROLOGY.fishMinDepth) break;
       }
-      if (this.world.getWaterDepth(x, z) >= POND_HYDROLOGY.fishMinDepth) break;
     }
 
     const waterY = this.getLiveWaterHeight(x, z);
     const terrainY = this.world.getTerrainHeight(x, z);
     const y = Math.max(terrainY + 0.2, waterY - 0.35);
+    const sIdx = stage < 1 ? 0 : stage < 2 ? 1 : 2;
 
     e.active = true;
     e.x = x;
@@ -523,14 +747,17 @@ export class WildlifeEngine {
     e.z = z;
     e.homeX = x;
     e.homeZ = z;
-    e.vx = (this.rng() - 0.5) * 2;
+    e.vx = (this.rng() - 0.5) * 1.2;
     e.vy = 0;
-    e.vz = (this.rng() - 0.5) * 2;
+    e.vz = (this.rng() - 0.5) * 1.2;
     e.yaw = Math.atan2(e.vx, e.vz);
     e.pitch = 0;
     e.roll = 0;
     e.phase = this.rng() * Math.PI * 2;
-    e.scale = 0.8 + this.rng() * 0.4;
+    e.stage = sIdx;
+    e.age = sIdx === 0 ? 0 : sIdx === 1 ? FISH_STAGES.fryToJuvAge : FISH_STAGES.juvToAdultAge;
+    e.scale = FISH_STAGES.scale[sIdx] * (0.95 + this.rng() * 0.1);
+    e.energy = 0.7;
     e.state = 'school';
     e.stateTimer = 1.5 + this.rng() * 3.0;
     e.groupId = slot % 4;
@@ -558,20 +785,30 @@ export class WildlifeEngine {
     for (let i = 0; i < frogCap; i++) if (this.frogs[i].active) activeFrogs++;
 
     if (activeFrogs < targetFrogs && this.lilyCount > 0) {
-      const toSpawn = initialBurst ? targetFrogs - activeFrogs : 1;
+      // Gradual recruitment after initial burst so calm ponds grow organically
+      const toSpawn = initialBurst ? Math.min(targetFrogs - activeFrogs, Math.max(2, Math.ceil(targetFrogs * 0.4))) : 1;
       let spawned = 0;
       for (let i = 0; i < frogCap && spawned < toSpawn; i++) {
         if (this.frogs[i].active) continue;
-        const lilyIdx = Math.floor(this.rng() * this.lilyCount);
-        const lx = this.lilyCoords[lilyIdx * 3];
-        const lz = this.lilyCoords[lilyIdx * 3 + 2];
-        if (lz < SPECIES_CONFIGS.frog.elevationBand.minZ || lz > SPECIES_CONFIGS.frog.elevationBand.maxZ) continue;
-
-        const depth = this.world.getWaterDepth(lx, lz);
-        const speedSq = this.world.getWaterSpeedSq(lx, lz);
-        if (depth < POND_HYDROLOGY.calmDepthMin || speedSq >= POND_HYDROLOGY.calmSpeedMax * POND_HYDROLOGY.calmSpeedMax) {
-          continue;
+        // Try up to 6 lilypads to enforce 1 frog per lilypad (no stacking!)
+        let chosenIdx = -1;
+        let lx = 0;
+        let lz = 0;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const candIdx = Math.floor(this.rng() * this.lilyCount);
+          const cx = this.lilyCoords[candIdx * 3];
+          const cz = this.lilyCoords[candIdx * 3 + 2];
+          if (cz < SPECIES_CONFIGS.frog.elevationBand.minZ || cz > SPECIES_CONFIGS.frog.elevationBand.maxZ) continue;
+          const depth = this.world.getWaterDepth(cx, cz);
+          const speedSq = this.world.getWaterSpeedSq(cx, cz);
+          if (depth < POND_HYDROLOGY.calmDepthMin || speedSq >= POND_HYDROLOGY.calmSpeedMax * POND_HYDROLOGY.calmSpeedMax) continue;
+          if (this.isLilyOccupied(cx, cz, i)) continue;
+          chosenIdx = candIdx;
+          lx = cx;
+          lz = cz;
+          break;
         }
+        if (chosenIdx < 0) continue;
 
         const waterY = this.getLiveWaterHeight(lx, lz);
         const e = this.frogs[i];
@@ -591,7 +828,7 @@ export class WildlifeEngine {
         e.scale = 0.85 + this.rng() * 0.3;
         e.state = 'rest';
         e.stateTimer = 2 + this.rng() * 5;
-        e.targetIdx = lilyIdx;
+        e.targetIdx = chosenIdx;
         e.cooldown = 1 + this.rng() * 3;
         spawned++;
       }
@@ -602,7 +839,7 @@ export class WildlifeEngine {
     for (let i = 0; i < turtleCap; i++) if (this.turtles[i].active) activeTurtles++;
 
     if (activeTurtles < targetTurtles && this.lilyCount > 0) {
-      const toSpawn = initialBurst ? targetTurtles - activeTurtles : 1;
+      const toSpawn = initialBurst ? Math.min(targetTurtles - activeTurtles, Math.max(1, Math.ceil(targetTurtles * 0.4))) : 1;
       let spawned = 0;
       for (let i = 0; i < turtleCap && spawned < toSpawn; i++) {
         if (this.turtles[i].active) continue;
@@ -637,7 +874,8 @@ export class WildlifeEngine {
         e.pitch = 0;
         e.roll = 0;
         e.phase = this.rng() * Math.PI * 2;
-        e.scale = 0.85 + this.rng() * 0.35;
+        e.age = 0;
+        e.scale = 0.7 + this.rng() * 0.1; // grows 0.7 -> 1.1 in deep calm ponds
         e.state = 'paddle';
         e.stateTimer = 4 + this.rng() * 5;
         e.cooldown = 0;
@@ -645,17 +883,47 @@ export class WildlifeEngine {
       }
     }
 
-    // Bounded fish respawning (keeps predator-prey link alive without runaway growth)
+    // Nursery fish spawning: mature adults (stage === 2) in calm sheltered water spawn fry (stage = 0)
     const fishCap = getSpeciesCap('fish', this.simQuality);
     let activeFish = 0;
     for (let i = 0; i < fishCap; i++) if (this.fish[i].active) activeFish++;
-    const desiredFish = Math.min(fishCap, Math.max(10, Math.floor(fishCap * 0.6) + Math.min(16, this.lilyCount)));
-    if (activeFish < desiredFish) {
+
+    if (activeFish < fishCap) {
       const rw = this.world.getRiverWidth();
-      for (let i = 0; i < fishCap; i++) {
-        if (!this.fish[i].active) {
-          this.spawnOneFish(i, playerZ, rw);
-          break;
+      // Up to 2 fry spawned per 1.5s cycle from calm-water adults (bonus when lilypads are present)
+      let fryBudget = this.lilyCount >= 3 ? 2 : 1;
+      for (let a = 0; a < fishCap && fryBudget > 0; a++) {
+        const adult = this.fish[a];
+        if (!adult.active || adult.stage < 2 || adult.state === 'stranded') continue;
+        const aDepth = this.world.getWaterDepth(adult.x, adult.z);
+        const aSpeedSq = this.world.getWaterSpeedSq(adult.x, adult.z);
+        if (aDepth < 0.4 || aSpeedSq >= 1.44) continue;
+        // Higher spawn chance when pond has lilypad shelter
+        const spawnProb = this.lilyCount > 0 ? 0.55 : 0.25;
+        if (this.rng() > spawnProb) continue;
+
+        for (let s = 0; s < fishCap; s++) {
+          if (!this.fish[s].active) {
+            const fx = adult.x + (this.rng() - 0.5) * 2.4;
+            const fz = clamp(adult.z + (this.rng() - 0.5) * 2.4, -72, 134);
+            this.spawnOneFish(s, playerZ, rw, 0, fx, fz);
+            this.fishSpawnedCount++;
+            activeFish++;
+            fryBudget--;
+            break;
+          }
+        }
+      }
+
+      // Tiny watershed immigration floor: if reach is nearly barren (< 4 fish), allow 1-2 adult migrants
+      if (activeFish < 4) {
+        let migrants = Math.min(2, 4 - activeFish);
+        for (let s = 0; s < fishCap && migrants > 0; s++) {
+          if (!this.fish[s].active) {
+            this.spawnOneFish(s, playerZ, rw, 2);
+            activeFish++;
+            migrants--;
+          }
         }
       }
     }
@@ -686,6 +954,8 @@ export class WildlifeEngine {
 
     this.tickBears(dt, px, pz);
     this.tickOrcas(dt, px, pz);
+    this.tickGulls(dt, px, pz);
+    this.tickSeals(dt, px, pz);
     this.tickFish(dt, px, pz);
     this.tickFrogs(dt, px, pz);
     this.tickTurtles(dt);
@@ -729,7 +999,9 @@ export class WildlifeEngine {
 
       if (e.stateTimer <= 0) {
         const roll = this.rng();
-        if (roll < 0.45) {
+        // Scale bear riffle-fishing frequency with valley adult fish abundance
+        const riffleProb = clamp(0.25 + this.cachedAdultFishCount * 0.02, 0.25, 0.70);
+        if (roll < riffleProb) {
           // Fish at mountain riffle edge
           e.state = 'fish_riffle';
           e.stateTimer = 3.5 + this.rng() * 4.0;
@@ -815,6 +1087,7 @@ export class WildlifeEngine {
       e.stateTimer -= stepDt;
 
       const waterY = this.getLiveWaterHeight(e.x, e.z);
+      const smoothYPR = Math.min(1, stepDt * 5.0);
 
       if (e.state === 'breach') {
         e.arcProgress += stepDt / e.arcDuration;
@@ -822,54 +1095,88 @@ export class WildlifeEngine {
           e.state = 'cruise';
           e.stateTimer = 5.0 + this.rng() * 5.0;
           e.cooldown = 6.0 + this.rng() * 6.0;
-          e.pitch = 0;
-          e.y = waterY - 0.35;
           this.emitWaterSplash('splash', e.x, e.z, 1.4, 0.05, true);
         } else {
-          // Forward glide + dramatic parabolic breach arc
+          // Forward glide + smooth parabolic breach arc
           const t = e.arcProgress;
           e.x += e.vx * stepDt;
           e.z = clamp(e.z + e.vz * stepDt, minZ, maxZ);
           const arcOffset = 4.0 * e.arcHeight * t * (1.0 - t);
-          e.y = waterY - 0.4 + arcOffset;
-          // Derivative of 4*h*t*(1-t) gives pitch-up on ascent, dive on descent
+          const targetY = waterY - 0.4 + arcOffset;
+          e.y += (targetY - e.y) * Math.min(1, stepDt * 8.0);
+          // Smoothly damped pitch-up on ascent, dive on descent
           const dyNorm = (1.0 - 2.0 * t) * 1.1;
-          e.pitch = clamp(-dyNorm * 0.72, -0.78, 0.78);
-          e.roll = Math.sin(t * Math.PI) * 0.25;
+          const targetPitch = clamp(-dyNorm * 0.72, -0.78, 0.78);
+          const targetRoll = Math.sin(t * Math.PI) * 0.25;
+          e.pitch += (targetPitch - e.pitch) * smoothYPR;
+          e.roll += (targetRoll - e.roll) * smoothYPR;
         }
       } else {
-        // Cruise in wide pod ellipses through the deep estuary basin (clamped clear of terrain hills)
+        // Cruise in wide pod ellipses through genuinely deep estuary water (zero hard snaps!)
         const angle = this.simTime * 0.22 + i * 1.65;
-        const centerZ = clamp(e.homeZ, minZ + 12, maxZ - 12);
+        const centerZ = clamp(e.homeZ, minZ + 10, Math.min(215, maxZ - 12));
         const riverX = this.world.getRiverCenter(centerZ);
-        const rx = 18 + (i % 2) * 8;
-        const rz = 16 + (i % 2) * 8;
-        const candZ = clamp(centerZ + Math.sin(angle) * rz, minZ, maxZ);
+        const rx = 14 + (i % 2) * 6;
+        const rz = 14 + (i % 2) * 6;
+        const candZ = clamp(centerZ + Math.sin(angle) * rz, minZ, Math.min(220, maxZ));
         const candX = this.clampEstuarySafeX(riverX + Math.cos(angle) * rx, candZ, waterY);
         e.targetX = candX;
         e.targetZ = candZ;
 
-        const dx = e.targetX - e.x;
-        const dz = e.targetZ - e.z;
-        const dist = Math.sqrt(dx * dx + dz * dz) || 1;
+        let steerX = e.targetX - e.x;
+        let steerZ = e.targetZ - e.z;
+        const dist = Math.sqrt(steerX * steerX + steerZ * steerZ) || 1;
+        steerX /= dist;
+        steerZ /= dist;
+
+        // Smooth repulsive steering away from shallow sandbars (terrainY > waterY - 2.4)
+        const aheadX = e.x + Math.sin(e.yaw) * 5.0;
+        const aheadZ = clamp(e.z + Math.cos(e.yaw) * 5.0, minZ, maxZ);
+        const aheadTerr = this.world.getTerrainHeight(aheadX, aheadZ);
+        if (aheadTerr > waterY - 2.4) {
+          const leftYaw = e.yaw + 0.65;
+          const rightYaw = e.yaw - 0.65;
+          const leftTerr = this.world.getTerrainHeight(e.x + Math.sin(leftYaw) * 5.0, clamp(e.z + Math.cos(leftYaw) * 5.0, minZ, maxZ));
+          const rightTerr = this.world.getTerrainHeight(e.x + Math.sin(rightYaw) * 5.0, clamp(e.z + Math.cos(rightYaw) * 5.0, minZ, maxZ));
+          if (leftTerr < rightTerr) {
+            steerX += Math.sin(leftYaw) * 1.6;
+            steerZ += Math.cos(leftYaw) * 1.6;
+          } else {
+            steerX += Math.sin(rightYaw) * 1.6;
+            steerZ += Math.cos(rightYaw) * 1.6;
+          }
+          // Gentle pull back toward deep river channel center
+          const deepCenterX = this.world.getRiverCenter(e.z);
+          steerX += Math.sign(deepCenterX - e.x) * 0.8;
+        }
+
+        const steerLen = Math.sqrt(steerX * steerX + steerZ * steerZ) || 1;
         const speed = SPECIES_CONFIGS.orca.baseSpeed;
-        e.vx = (dx / dist) * speed;
-        e.vz = (dz / dist) * speed;
-        const nextZ = clamp(e.z + e.vz * stepDt, minZ, maxZ);
-        e.x = this.clampEstuarySafeX(e.x + e.vx * stepDt, nextZ, waterY);
-        e.z = nextZ;
-        e.yaw = lerpAngle(e.yaw, Math.atan2(e.vx, e.vz), stepDt * 2.8);
+        const targetVx = (steerX / steerLen) * speed;
+        const targetVz = (steerZ / steerLen) * speed;
+        const velLerp = Math.min(1, stepDt * 3.0);
+        e.vx += (targetVx - e.vx) * velLerp;
+        e.vz += (targetVz - e.vz) * velLerp;
 
-        // Smooth porpoising against live water height (never submerging into terrain bed)
+        e.x += e.vx * stepDt;
+        e.z = clamp(e.z + e.vz * stepDt, minZ, maxZ);
+        if (e.vx * e.vx + e.vz * e.vz > 0.04) {
+          e.yaw = lerpAngle(e.yaw, Math.atan2(e.vx, e.vz), Math.min(1, stepDt * 4.0));
+        }
+
+        // Smooth porpoising with soft clearance above seabed (zero frame-to-frame Y/pitch/roll jitter)
         const terrainY = this.world.getTerrainHeight(e.x, e.z);
-        const surfaceBob = Math.sin(e.phase * 1.2) * 0.45 - 0.15;
-        const desiredY = Math.max(terrainY + 1.2, waterY + surfaceBob);
-        e.y += (desiredY - e.y) * Math.min(1, stepDt * 6.0);
-        e.pitch = -Math.cos(e.phase * 1.2) * 0.14;
-        e.roll = Math.sin(e.phase * 0.6) * 0.08;
+        const surfaceBob = Math.sin(e.phase * 1.2) * 0.42 - 0.15;
+        const desiredY = Math.max(terrainY + 1.1, waterY + surfaceBob);
+        e.y += (desiredY - e.y) * smoothYPR;
+        const targetPitch = -Math.cos(e.phase * 1.2) * 0.14;
+        const targetRoll = Math.sin(e.phase * 0.6) * 0.08;
+        e.pitch += (targetPitch - e.pitch) * smoothYPR;
+        e.roll += (targetRoll - e.roll) * smoothYPR;
 
-        // Periodic dramatic breach
-        if (e.cooldown <= 0 && this.rng() < 0.035) {
+        // Periodic dramatic breach (only in genuinely deep water)
+        const breachProb = clamp(0.015 + (this.fishWashedOutCount * 0.001 + this.cachedAdultFishCount * 0.0015), 0.015, 0.06);
+        if (e.cooldown <= 0 && terrainY <= waterY - 2.4 && this.rng() < breachProb) {
           e.state = 'breach';
           e.arcProgress = 0;
           e.arcDuration = 1.45 + this.rng() * 0.35;
@@ -893,6 +1200,9 @@ export class WildlifeEngine {
     const baseSpeed = SPECIES_CONFIGS.fish.baseSpeed;
     const fishRadius = Math.max(0.16, SPECIES_CONFIGS.fish.radius * 0.55);
 
+    let adultCount = 0;
+    let activeCount = 0;
+
     for (let i = 0; i < this.fish.length; i++) {
       const e = this.fish[i];
       if (i >= cap) {
@@ -900,6 +1210,8 @@ export class WildlifeEngine {
         continue;
       }
       if (!e.active) continue;
+      activeCount++;
+      if (e.stage >= 2) adultCount++;
 
       e.phase += dt * 9.0;
       e.stateTimer -= dt;
@@ -1030,7 +1342,26 @@ export class WildlifeEngine {
         e.stateTimer = 1.5;
       }
 
-      // ── C. Normal In-Water Schooling / Darting / Fleeing ─────────────────
+      // ── C. In-Water Maturation, Rheotaxis, Eddy-Seeking, Advection & Washout ──
+      const flow = this.getFlow(e.x, e.z);
+      const fx = flow.x;
+      const fz = flow.z;
+      const flowSq = fx * fx + fz * fz;
+      const flowSpd = Math.sqrt(flowSq);
+
+      // Life-stage maturation (fry -> juvenile -> adult), faster in calm sheltered water
+      const calmRate = flowSq < 1.44 ? 1.5 : 0.45;
+      e.age += dt * calmRate;
+      if (e.stage === 0 && e.age >= FISH_STAGES.fryToJuvAge) {
+        e.stage = 1;
+      } else if (e.stage === 1 && e.age >= FISH_STAGES.juvToAdultAge) {
+        e.stage = 2;
+      }
+      const stageIdx = e.stage < 1 ? 0 : e.stage < 2 ? 1 : 2;
+      const maxSwim = FISH_STAGES.maxSwimSpeed[stageIdx];
+      const targetScale = FISH_STAGES.scale[stageIdx];
+      e.scale += (targetScale - e.scale) * Math.min(1, dt * 2.0);
+
       let threatX = 0;
       let threatZ = 0;
       let threatDistSq = 9999;
@@ -1061,29 +1392,120 @@ export class WildlifeEngine {
       let desiredVx = e.vx;
       let desiredVz = e.vz;
 
+      // ── Boids Separation (1.45m) + Gentle Cohesion/Alignment (zero-GC) ───
+      let sepX = 0;
+      let sepZ = 0;
+      let alignX = 0;
+      let alignZ = 0;
+      let cohX = 0;
+      let cohZ = 0;
+      let flockCount = 0;
+      for (let j = 0; j < cap; j++) {
+        if (j === i) continue;
+        const other = this.fish[j];
+        if (!other.active || other.state === 'stranded') continue;
+        const dx = e.x - other.x;
+        if (dx > 4.25 || dx < -4.25) continue;
+        const dz = e.z - other.z;
+        if (dz > 4.25 || dz < -4.25) continue;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < 2.10) {
+          // Strong inverse-distance separation prevents 0.00m stacking & conga lines
+          const d = Math.sqrt(dSq);
+          if (d > 0.001) {
+            const push = ((1.45 - d) / (d + 0.08)) * 2.8;
+            sepX += (dx / d) * push;
+            sepZ += (dz / d) * push;
+          } else {
+            const jitter = (i * 2.39996) % (Math.PI * 2);
+            sepX += Math.cos(jitter) * 2.4;
+            sepZ += Math.sin(jitter) * 2.4;
+          }
+        } else if (dSq < 18.0 && other.groupId === e.groupId) {
+          alignX += other.vx;
+          alignZ += other.vz;
+          if (dSq > 5.0) {
+            cohX += other.x - e.x;
+            cohZ += other.z - e.z;
+          }
+          flockCount++;
+        }
+      }
+
       if (threatDistSq < 25) {
         // Dart away from predator/beaver
         e.state = 'flee';
         const inv = 1 / (Math.sqrt(threatDistSq) || 0.1);
-        desiredVx = (e.x - threatX) * inv * baseSpeed * 1.45;
-        desiredVz = (e.z - threatZ) * inv * baseSpeed * 1.45;
+        desiredVx = (e.x - threatX) * inv * maxSwim * 1.35 + sepX * 0.5;
+        desiredVz = (e.z - threatZ) * inv * maxSwim * 1.35 + sepZ * 0.5;
       } else {
-        // Gentle schooling & home-pond cohesion
+        // Gentle schooling & organic lateral wander
         if (e.stateTimer <= 0) {
-          e.state = this.rng() < 0.25 ? 'dart' : 'school';
-          e.stateTimer = 1.2 + this.rng() * 2.5;
+          e.state = this.rng() < 0.22 ? 'dart' : 'school';
+          e.stateTimer = 1.4 + this.rng() * 2.8;
           const angle = this.rng() * Math.PI * 2;
-          const spd = e.state === 'dart' ? baseSpeed * 1.2 : baseSpeed * 0.65;
+          const spd = e.state === 'dart' ? maxSwim * 0.92 : maxSwim * 0.58;
           desiredVx = Math.cos(angle) * spd;
           desiredVz = Math.sin(angle) * spd;
         }
 
-        // Pull back toward home pond/river channel if drifting too far
+        if (flockCount > 0) {
+          const invF = 1 / flockCount;
+          desiredVx += alignX * invF * 0.18 + cohX * invF * 0.07;
+          desiredVz += alignZ * invF * 0.18 + cohZ * invF * 0.07;
+        }
+        desiredVx += sepX;
+        desiredVz += sepZ;
+
+        // Per-fish organic lateral wander so schools fan out across the river width
+        const wander = Math.sin(this.simTime * 0.75 + e.phase) * 0.55;
+        desiredVx += wander;
+
+        // Pull back toward home pond/river channel if drifting too far in calm water
         const hdx = e.homeX - e.x;
         const hdz = e.homeZ - e.z;
-        if (hdx * hdx + hdz * hdz > 120) {
-          desiredVx += hdx * 0.12;
-          desiredVz += hdz * 0.12;
+        if (hdx * hdx + hdz * hdz > 144 && flowSq < 2.25) {
+          desiredVx += hdx * 0.08;
+          desiredVz += hdz * 0.08;
+        }
+
+        // Positive Rheotaxis + Eddy-Seeking when current > 0.25 m/s (blended gently with separation & wander)
+        if (flowSpd > 0.25) {
+          const upX = -fx / flowSpd;
+          const upZ = -fz / flowSpd;
+          const rheoWeight = Math.min(0.82, (flowSpd - 0.25) / 1.2);
+          const thrust = Math.min(maxSwim, flowSpd * 1.02);
+          desiredVx = desiredVx * (1 - rheoWeight * 0.62) + upX * thrust * rheoWeight + sepX * 0.45;
+          desiredVz = desiredVz * (1 - rheoWeight * 0.62) + upZ * thrust * rheoWeight + sepZ * 0.45;
+
+          // Eddy-seeking: probe left & right perpendicular to flow and bias toward calmer water
+          const perpX = -upZ;
+          const perpZ = upX;
+          const leftSpdSq = this.world.getWaterSpeedSq(e.x + perpX * 2.0, e.z + perpZ * 2.0);
+          const rightSpdSq = this.world.getWaterSpeedSq(e.x - perpX * 2.0, e.z - perpZ * 2.0);
+          if (leftSpdSq + 0.15 < rightSpdSq) {
+            desiredVx += perpX * maxSwim * 0.35;
+            desiredVz += perpZ * maxSwim * 0.35;
+          } else if (rightSpdSq + 0.15 < leftSpdSq) {
+            desiredVx -= perpX * maxSwim * 0.35;
+            desiredVz -= perpZ * maxSwim * 0.35;
+          }
+        }
+      }
+
+      // Smooth bank-avoidance steering BEFORE hitting shallow banks (staggered every 2nd tick for speed)
+      if ((this.tickCount + i) % 2 === 0) {
+        const curHeading = e.yaw;
+        const lAngle = curHeading + 0.55;
+        const rAngle = curHeading - 0.55;
+        const dLeft = this.world.getWaterDepth(e.x + Math.sin(lAngle) * 1.8, clamp(e.z + Math.cos(lAngle) * 1.8, minZ, maxZ));
+        const dRight = this.world.getWaterDepth(e.x + Math.sin(rAngle) * 1.8, clamp(e.z + Math.cos(rAngle) * 1.8, minZ, maxZ));
+        if (dLeft < minDepth * 1.5 && dRight >= minDepth) {
+          desiredVx += Math.sin(rAngle) * maxSwim * 0.75;
+          desiredVz += Math.cos(rAngle) * maxSwim * 0.75;
+        } else if (dRight < minDepth * 1.5 && dLeft >= minDepth) {
+          desiredVx += Math.sin(lAngle) * maxSwim * 0.75;
+          desiredVz += Math.cos(lAngle) * maxSwim * 0.75;
         }
       }
 
@@ -1092,28 +1514,32 @@ export class WildlifeEngine {
       const bankOffset = e.x - riverX;
       const maxOffset = rw * 1.35;
       if (Math.abs(bankOffset) > maxOffset) {
-        desiredVx -= Math.sign(bankOffset) * 2.5;
+        desiredVx -= Math.sign(bankOffset) * 2.0;
       }
 
-      e.vx += (desiredVx - e.vx) * Math.min(1, dt * 4.5);
-      e.vz += (desiredVz - e.vz) * Math.min(1, dt * 4.5);
+      e.vx += (desiredVx - e.vx) * Math.min(1, dt * 5.0);
+      e.vz += (desiredVz - e.vz) * Math.min(1, dt * 5.0);
 
-      const speedSq = e.vx * e.vx + e.vz * e.vz;
-      const maxSpd = baseSpeed * 1.5;
-      if (speedSq > maxSpd * maxSpd) {
-        const inv = maxSpd / Math.sqrt(speedSq);
+      // Clamp water-relative swim speed to stage capability
+      const swimSpdSq = e.vx * e.vx + e.vz * e.vz;
+      const maxSpd = e.state === 'flee' ? maxSwim * 1.35 : maxSwim;
+      if (swimSpdSq > maxSpd * maxSpd) {
+        const inv = maxSpd / Math.sqrt(swimSpdSq);
         e.vx *= inv;
         e.vz *= inv;
       }
 
-      // ── D. Strict Water Containment & Dam-Lip / Spillover Jump Check ─────
-      const spd = Math.sqrt(e.vx * e.vx + e.vz * e.vz);
-      const dirX = spd > 0.05 ? e.vx / spd : Math.sin(e.yaw);
-      const dirZ = spd > 0.05 ? e.vz / spd : Math.cos(e.yaw);
+      // Real current advection: net ground velocity = water-relative swim + current flow
+      const netVx = e.vx + fx * 0.95;
+      const netVz = e.vz + fz * 0.95;
+      const netSpd = Math.sqrt(netVx * netVx + netVz * netVz);
+      const dirX = netSpd > 0.05 ? netVx / netSpd : Math.sin(e.yaw);
+      const dirZ = netSpd > 0.05 ? netVz / netSpd : Math.cos(e.yaw);
 
-      const nextX = e.x + e.vx * dt;
-      const nextZ = clamp(e.z + e.vz * dt, minZ, maxZ);
-      const probeDist = Math.max(0.85, spd * dt * 3.0);
+      // ── D. Strict Water Containment & Dam-Lip / Spillover Jump Check ─────
+      const nextX = e.x + netVx * dt;
+      const nextZ = clamp(e.z + netVz * dt, minZ, maxZ);
+      const probeDist = Math.max(0.85, netSpd * dt * 3.0);
       const probeX = e.x + dirX * probeDist;
       const probeZ = clamp(e.z + dirZ * probeDist, minZ, maxZ);
 
@@ -1125,23 +1551,18 @@ export class WildlifeEngine {
 
       let fishMoved = false;
       if (hitWallOrDry) {
-        // Check spillover / dam crest condition: flow behind fish or downhill drop past lip
-        const lipX = e.x + dirX * 2.2;
-        const lipZ = clamp(e.z + dirZ * 2.2, minZ, maxZ);
-        const currTerrainY = this.world.getTerrainHeight(e.x, e.z);
-        const lipTerrainY = this.world.getTerrainHeight(lipX, lipZ);
-        const flowSq = this.world.getWaterSpeedSq(e.x, e.z);
-        const isSpilloverCrest = flowSq > 0.35 || lipTerrainY < currTerrainY - 0.35;
+        // Check spillover / dam crest condition: require real flow (flowSq > 0.75) & 4-6s jump cooldown
+        const isSpilloverCrest = currDepth >= minDepth && flowSq > 0.75;
 
-        if (isSpilloverCrest && e.cooldown <= 0 && (e.state === 'flee' || this.rng() < 0.35)) {
+        if (isSpilloverCrest && e.cooldown <= 0 && (e.state === 'flee' || this.rng() < 0.14)) {
           // Launch parabolic jump over dam lip / spillover crest!
           e.state = 'jump';
           e.vy = 4.2 + this.rng() * 1.4;
-          const jumpSpd = Math.max(baseSpeed * 1.05, spd);
+          const jumpSpd = Math.max(baseSpeed * 1.05, netSpd);
           e.vx = dirX * jumpSpd;
           e.vz = dirZ * jumpSpd;
           e.yaw = Math.atan2(e.vx, e.vz);
-          e.cooldown = 2.0 + this.rng() * 2.0;
+          e.cooldown = 4.5 + this.rng() * 2.5;
           this.fishJumpCount++;
           this.emitWaterSplash('splash', e.x, e.z, 0.35, minDepth);
           sanitizeEntity(e);
@@ -1163,7 +1584,7 @@ export class WildlifeEngine {
           }
         }
         const bLen = Math.sqrt(bestX * bestX + bestZ * bestZ) || 1;
-        const turnSpd = Math.max(baseSpeed * 0.7, spd * 0.85);
+        const turnSpd = Math.max(maxSwim * 0.7, netSpd * 0.65);
         e.vx = (bestX / bLen) * turnSpd;
         e.vz = (bestZ / bLen) * turnSpd;
 
@@ -1181,11 +1602,19 @@ export class WildlifeEngine {
         fishMoved = true;
       }
 
+      // Washout & downstream biomass export when swept past reach boundary in fast current
+      if (flowSq > maxSwim * maxSwim * 0.85 && (e.z > playerZ + 58 || e.z > 135)) {
+        e.active = false;
+        this.fishWashedOutCount++;
+        continue;
+      }
+
       const waterY = fishMoved ? this.getLiveWaterHeight(e.x, e.z) : currWaterY;
       const terrainY = this.world.getTerrainHeight(e.x, e.z);
       const targetY = Math.max(terrainY + 0.18, waterY - 0.32 + Math.sin(e.phase * 0.4) * 0.08);
       e.y += (targetY - e.y) * Math.min(1, dt * 6.0);
 
+      // Positive rheotaxis heading: face swim thrust direction (upstream when fighting rapids!)
       if (e.vx * e.vx + e.vz * e.vz > 0.04) {
         e.yaw = lerpAngle(e.yaw, Math.atan2(e.vx, e.vz), dt * 8.0);
       }
@@ -1193,9 +1622,31 @@ export class WildlifeEngine {
       e.pitch = 0;
       sanitizeEntity(e);
     }
+
+    this.cachedAdultFishCount = adultCount;
+    this.cachedActiveFishCount = activeCount;
   }
 
-  // ── 4. Lilypad Frogs (Sit, Bob/Croak, Arc-Leap) ──────────────────────────
+  /** Enforce 1 frog per lilypad (zero stacking on rest or leap target). */
+  private isLilyOccupied(lx: number, lz: number, excludeIdx = -1): boolean {
+    const frogCap = getSpeciesCap('frog', this.simQuality);
+    for (let j = 0; j < frogCap; j++) {
+      if (j === excludeIdx) continue;
+      const other = this.frogs[j];
+      if (!other.active) continue;
+      const dx = other.x - lx;
+      const dz = other.z - lz;
+      if (dx * dx + dz * dz < 1.56) return true; // within 1.25m
+      if (other.state === 'leap') {
+        const tdx = other.targetX - lx;
+        const tdz = other.targetZ - lz;
+        if (tdx * tdx + tdz * tdz < 1.56) return true;
+      }
+    }
+    return false;
+  }
+
+  // ── 4. Lilypad Frogs (1-Per-Pad Occupancy & Varied Non-Ping-Pong Hops) ───
   private tickFrogs(dt: number, playerX: number, playerZ: number) {
     const cap = getSpeciesCap('frog', this.simQuality);
     for (let i = 0; i < this.frogs.length; i++) {
@@ -1266,32 +1717,38 @@ export class WildlifeEngine {
         }
 
         if ((disturbed && e.cooldown <= 0) || (e.stateTimer <= 0 && this.rng() < 0.45)) {
-          // Pick another nearby lilypad to arc-leap to
-          let bestIdx = -1;
-          let bestDistSq = 180; // within ~13.4m
+          // Pick randomly among nearby UNOCCUPIED lilypads (reservoir sampling, zero-GC, skips last pad)
+          let chosenIdx = -1;
+          let chosenDistSq = 0;
+          let candidates = 0;
           for (let l = 0; l < this.lilyCount; l++) {
+            if (l === e.targetIdx) continue;
             const lx = this.lilyCoords[l * 3];
             const lz = this.lilyCoords[l * 3 + 2];
             const ddx = lx - e.x;
             const ddz = lz - e.z;
             const dSq = ddx * ddx + ddz * ddz;
-            if (dSq > 1.5 && dSq < bestDistSq) {
-              bestDistSq = dSq;
-              bestIdx = l;
+            if (dSq > 1.8 && dSq < 196) {
+              if (this.isLilyOccupied(lx, lz, i)) continue;
+              candidates++;
+              if (this.rng() * candidates < 1.0) {
+                chosenIdx = l;
+                chosenDistSq = dSq;
+              }
             }
           }
 
-          if (bestIdx >= 0) {
+          if (chosenIdx >= 0) {
             e.arcStartX = e.x;
             e.arcStartY = e.y;
             e.arcStartZ = e.z;
-            e.targetX = this.lilyCoords[bestIdx * 3];
-            e.targetZ = this.lilyCoords[bestIdx * 3 + 2];
+            e.targetX = this.lilyCoords[chosenIdx * 3];
+            e.targetZ = this.lilyCoords[chosenIdx * 3 + 2];
             e.targetY = this.getLiveWaterHeight(e.targetX, e.targetZ) + 0.08;
-            e.targetIdx = bestIdx;
+            e.targetIdx = chosenIdx;
             e.arcProgress = 0;
-            e.arcDuration = 0.45 + Math.sqrt(bestDistSq) * 0.04;
-            e.arcHeight = 0.8 + Math.min(1.1, Math.sqrt(bestDistSq) * 0.14);
+            e.arcDuration = 0.45 + Math.sqrt(chosenDistSq) * 0.04;
+            e.arcHeight = 0.8 + Math.min(1.1, Math.sqrt(chosenDistSq) * 0.14);
             e.yaw = Math.atan2(e.targetX - e.x, e.targetZ - e.z);
             e.state = 'leap';
             this.frogLeapCount++;
@@ -1332,24 +1789,60 @@ export class WildlifeEngine {
         continue;
       }
 
+      // Grow turtle scale 0.7 -> 1.1 as it ages in deep calm water
+      if (tDepth >= 0.6 && tSpeedSq < 1.44) {
+        e.age += dt;
+        const targetTurtleScale = clamp(0.7 + e.age * 0.004, 0.7, 1.1);
+        if (targetTurtleScale > e.scale) {
+          e.scale = targetTurtleScale;
+        }
+      }
+
       e.phase += dt * 3.0;
       e.stateTimer -= dt;
 
-      if (e.stateTimer <= 0) {
-        if (this.rng() < 0.35) {
+      const tdx = e.targetX - e.x;
+      const tdz = e.targetZ - e.z;
+      const targetDistSq = tdx * tdx + tdz * tdz;
+
+      // Pick a fresh pond-wide calm waypoint (5-18m) upon arrival or timeout (brief 2-3s basks only)
+      if (e.stateTimer <= 0 || (e.state === 'paddle' && targetDistSq < 1.4)) {
+        if (e.state === 'paddle' && tDepth < 1.1 && this.rng() < 0.22) {
           e.state = 'bask';
-          e.stateTimer = 4.0 + this.rng() * 5.0;
+          e.stateTimer = 2.0 + this.rng() * 1.5;
         } else {
           e.state = 'paddle';
-          e.stateTimer = 5.0 + this.rng() * 6.0;
-          // Drift toward a nearby lilypad or calm pond spot
-          if (this.lilyCount > 0) {
-            const li = Math.floor(this.rng() * this.lilyCount) * 3;
-            e.targetX = this.lilyCoords[li] + (this.rng() - 0.5) * 4.0;
-            e.targetZ = clamp(this.lilyCoords[li + 2] + (this.rng() - 0.5) * 4.0, minZ, maxZ);
-          } else {
-            e.targetX = e.homeX + (this.rng() - 0.5) * 8.0;
-            e.targetZ = clamp(e.homeZ + (this.rng() - 0.5) * 8.0, minZ, maxZ);
+          e.stateTimer = 7.0 + this.rng() * 6.0;
+          const rw = this.world.getRiverWidth();
+          let found = false;
+          for (let attempt = 0; attempt < 6; attempt++) {
+            let cx: number;
+            let cz: number;
+            if (this.lilyCount > 0 && attempt < 3) {
+              const li = Math.floor(this.rng() * this.lilyCount) * 3;
+              cx = this.lilyCoords[li] + (this.rng() - 0.5) * 8.0;
+              cz = clamp(this.lilyCoords[li + 2] + (this.rng() - 0.5) * 8.0, minZ, maxZ);
+            } else {
+              const ang = this.rng() * Math.PI * 2;
+              const rad = 6.0 + this.rng() * 14.0;
+              cz = clamp(e.z + Math.cos(ang) * rad, minZ, maxZ);
+              const rx = this.world.getRiverCenter(cz);
+              cx = clamp(e.x + Math.sin(ang) * rad, rx - rw * 1.8, rx + rw * 1.8);
+            }
+            const cd = this.world.getWaterDepth(cx, cz);
+            const cs = this.world.getWaterSpeedSq(cx, cz);
+            const dFromSelfSq = (cx - e.x) * (cx - e.x) + (cz - e.z) * (cz - e.z);
+            if (cd >= POND_HYDROLOGY.calmDepthMin && cs < 2.25 && dFromSelfSq >= 25) {
+              e.targetX = cx;
+              e.targetZ = cz;
+              found = true;
+              break;
+            }
+          }
+          if (!found) {
+            const ang = this.rng() * Math.PI * 2;
+            e.targetX = e.x + Math.sin(ang) * 7.0;
+            e.targetZ = clamp(e.z + Math.cos(ang) * 7.0, minZ, maxZ);
           }
         }
       }
@@ -1358,22 +1851,49 @@ export class WildlifeEngine {
       const terrainY = this.world.getTerrainHeight(e.x, e.z);
 
       if (e.state === 'paddle') {
-        const dx = e.targetX - e.x;
-        const dz = e.targetZ - e.z;
-        const distSq = dx * dx + dz * dz;
-        if (distSq > 0.5) {
-          const dist = Math.sqrt(distSq);
-          const spd = SPECIES_CONFIGS.turtle.baseSpeed;
-          e.vx = (dx / dist) * spd;
-          e.vz = (dz / dist) * spd;
-          e.x += e.vx * dt;
-          e.z = clamp(e.z + e.vz * dt, minZ, maxZ);
-          e.yaw = lerpAngle(e.yaw, Math.atan2(e.vx, e.vz), dt * 2.5);
-          e.roll = Math.sin(e.phase * 1.6) * 0.08;
+        // Turtle-to-turtle separation (2.2m) so turtles spread across the full pond
+        let sepX = 0;
+        let sepZ = 0;
+        for (let j = 0; j < cap; j++) {
+          if (j === i) continue;
+          const other = this.turtles[j];
+          if (!other.active) continue;
+          const sx = e.x - other.x;
+          const sz = e.z - other.z;
+          const sSq = sx * sx + sz * sz;
+          if (sSq < 4.84 && sSq > 0.0001) {
+            const d = Math.sqrt(sSq);
+            const push = (2.2 - d) / d;
+            sepX += sx * push;
+            sepZ += sz * push;
+          }
         }
+
+        const dx = (e.targetX - e.x) + sepX * 3.0;
+        const dz = (e.targetZ - e.z) + sepZ * 3.0;
+        const desiredYaw = Math.atan2(dx, dz);
+        // Smooth lazy curving turn rate
+        e.yaw = lerpAngle(e.yaw, desiredYaw, dt * 1.8);
+        const cruiseSpd = 0.65 + (i % 3) * 0.08;
+        const nextX = e.x + Math.sin(e.yaw) * cruiseSpd * dt;
+        const nextZ = clamp(e.z + Math.cos(e.yaw) * cruiseSpd * dt, minZ, maxZ);
+        const probeX = e.x + Math.sin(e.yaw) * 1.4;
+        const probeZ = clamp(e.z + Math.cos(e.yaw) * 1.4, minZ, maxZ);
+        if (this.world.getWaterDepth(probeX, probeZ) >= POND_HYDROLOGY.calmDepthMin * 0.7 &&
+            this.world.getWaterDepth(nextX, nextZ) >= POND_HYDROLOGY.calmDepthMin * 0.7) {
+          e.vx = Math.sin(e.yaw) * cruiseSpd;
+          e.vz = Math.cos(e.yaw) * cruiseSpd;
+          e.x = nextX;
+          e.z = nextZ;
+        } else {
+          // Turn cleanly away from dry edge and pick a new pond target next tick
+          e.yaw += 1.4;
+          e.stateTimer = 0;
+        }
+        e.roll = Math.sin(e.phase * 1.4) * 0.07;
         e.y += (Math.max(terrainY + 0.15, waterY - 0.04) - e.y) * Math.min(1, dt * 5.0);
       } else {
-        // Basking calmly at surface / shallow bank
+        // Brief basking pause at calm surface
         e.vx *= 0.85;
         e.vz *= 0.85;
         e.y += (Math.max(terrainY + 0.18, waterY + 0.03) - e.y) * Math.min(1, dt * 4.0);
@@ -1385,28 +1905,42 @@ export class WildlifeEngine {
     }
   }
 
-  // ── 6. Playful River Otters (Frolic, Hunt/Eat Fish, River Hop) ───────────
+  // ── 6. Playful River Otters (Energy-Coupled Predation, Pup Recruitment & Emigration) ──
   private tickOtters(dt: number, _playerX: number, playerZ: number) {
     const cap = getSpeciesCap('otter', this.simQuality);
     const fishCap = getSpeciesCap('fish', this.simQuality);
+    const frogCap = getSpeciesCap('frog', this.simQuality);
     const rw = this.world.getRiverWidth();
     const minZ = SPECIES_CONFIGS.otter.elevationBand.minZ;
     const maxZ = SPECIES_CONFIGS.otter.elevationBand.maxZ;
 
+    let activeOtters = 0;
     for (let i = 0; i < this.otters.length; i++) {
       const e = this.otters[i];
       if (i >= cap) {
         e.active = false;
         continue;
       }
-      if (!e.active) {
-        // Restore otter slot after quality tier upscale (low -> medium -> high)
-        this.spawnOtterSlot(i, playerZ);
-      }
+      if (!e.active) continue;
+      activeOtters++;
 
       e.phase += dt * 7.5;
       e.cooldown -= dt;
       e.stateTimer -= dt;
+      e.age += dt;
+      // Grow pups smoothly toward adult scale
+      if (e.stage < 2 && e.scale < 0.95) {
+        e.scale = Math.min(0.95, e.scale + dt * 0.008);
+        if (e.scale >= 0.92) e.stage = 2;
+      }
+
+      // Energy drain (faster when hopping) & starvation emigration
+      e.energy -= dt * (e.state === 'hop' ? 0.022 : 0.010);
+      if (e.energy <= 0.02) {
+        e.active = false;
+        activeOtters--;
+        continue;
+      }
 
       const waterY = this.getLiveWaterHeight(e.x, e.z);
       const terrainY = this.world.getTerrainHeight(e.x, e.z);
@@ -1433,7 +1967,7 @@ export class WildlifeEngine {
           this.emitWaterSplash('splash', e.x, e.z, 0.75, 0.05);
         }
       } else if (e.state === 'eat') {
-        // Brief joyful floating munch after catching a fish
+        // Brief joyful floating munch after catching a fish or frog
         e.vx *= 0.85;
         e.vz *= 0.85;
         e.y += (surfaceY + 0.08 - e.y) * Math.min(1, dt * 6.0);
@@ -1444,21 +1978,32 @@ export class WildlifeEngine {
           e.stateTimer = 2.5 + this.rng() * 3.0;
         }
       } else if (e.state === 'hunt') {
-        // Stalk & catch live fish
-        const fishIdx = e.targetIdx;
-        const targetFish = fishIdx >= 0 && fishIdx < fishCap ? this.fish[fishIdx] : null;
-        if (!targetFish || !targetFish.active || e.stateTimer <= 0) {
+        // Stalk & catch live fish (targetIdx >= 0) or prey-switched frog (targetIdx <= -2)
+        const isFrogTarget = e.targetIdx <= -2;
+        const preyIdx = isFrogTarget ? -(e.targetIdx + 2) : e.targetIdx;
+        const prey = isFrogTarget
+          ? (preyIdx >= 0 && preyIdx < frogCap ? this.frogs[preyIdx] : null)
+          : (preyIdx >= 0 && preyIdx < fishCap ? this.fish[preyIdx] : null);
+
+        if (!prey || !prey.active || e.stateTimer <= 0) {
           e.targetIdx = -1;
           e.state = 'frolic';
-          e.stateTimer = 2.0 + this.rng() * 2.5;
+          e.stateTimer = e.energy < 0.35 ? 0.8 : 2.0 + this.rng() * 2.5;
         } else {
-          const dx = targetFish.x - e.x;
-          const dz = targetFish.z - e.z;
+          const dx = prey.x - e.x;
+          const dz = prey.z - e.z;
           const distSq = dx * dx + dz * dz;
-          if (distSq < 1.96) {
-            // Caught and ate the fish!
-            targetFish.active = false;
-            this.fishEatenCount++;
+          const catchDistSq = isFrogTarget ? 2.56 : 1.96;
+          if (distSq < catchDistSq) {
+            // Caught and ate prey!
+            prey.active = false;
+            if (isFrogTarget) {
+              this.frogsEatenCount++;
+              e.energy = Math.min(1.0, e.energy + 0.22);
+            } else {
+              this.fishEatenCount++;
+              e.energy = Math.min(1.0, e.energy + 0.38);
+            }
             e.targetIdx = -1;
             e.state = 'eat';
             e.stateTimer = 1.6;
@@ -1466,57 +2011,158 @@ export class WildlifeEngine {
           } else {
             const dist = Math.sqrt(distSq);
             const huntSpd = SPECIES_CONFIGS.otter.baseSpeed * 1.25;
-            e.vx = (dx / dist) * huntSpd;
-            e.vz = (dz / dist) * huntSpd;
-            e.x += e.vx * dt;
-            e.z = clamp(e.z + e.vz * dt, minZ, maxZ);
+            const desiredYaw = Math.atan2(dx, dz);
+            e.yaw = lerpAngle(e.yaw, desiredYaw, dt * 7.5);
+            const nextX = e.x + (dx / dist) * huntSpd * dt;
+            const nextZ = clamp(e.z + (dz / dist) * huntSpd * dt, minZ, maxZ);
+            // Respect water depth / dry dam crests during chase
+            if (this.world.getWaterDepth(nextX, nextZ) >= 0.20) {
+              e.vx = (dx / dist) * huntSpd;
+              e.vz = (dz / dist) * huntSpd;
+              e.x = nextX;
+              e.z = nextZ;
+            } else {
+              // Dam/bank blocks hunt — abort and cruise back into water
+              e.targetIdx = -1;
+              e.state = 'frolic';
+              e.stateTimer = 1.2;
+            }
             e.y += (surfaceY - 0.12 - e.y) * Math.min(1, dt * 7.0);
-            e.yaw = lerpAngle(e.yaw, Math.atan2(e.vx, e.vz), dt * 8.0);
             e.pitch = 0.1;
             e.roll = Math.sin(e.phase * 1.6) * 0.16;
           }
         }
       } else {
-        // 'frolic': playful social chasing loops along the river channel & pond margins
-        let mateX = e.homeX;
-        let mateZ = e.homeZ;
-        // Find a groupmate to frolic around
-        for (let m = 0; m < cap; m++) {
-          if (m === i) continue;
-          const mate = this.otters[m];
-          if (mate.active && mate.groupId === e.groupId) {
-            mateX = mate.x;
-            mateZ = mate.z;
-            break;
+        // 'frolic': organic river-corridor & cove waypoint cruising (replaces tight spirograph loops)
+        const wdx = e.targetX - e.x;
+        const wdz = e.targetZ - e.z;
+        const wpDistSq = wdx * wdx + wdz * wdz;
+        const needNewWp = wpDistSq < 6.25 || this.world.getWaterDepth(e.targetX, e.targetZ) < 0.22;
+
+        if (needNewWp) {
+          // Pick a wet waypoint 10-25m along the river/pond (with 20% curiosity drift toward player)
+          let picked = false;
+          for (let attempt = 0; attempt < 6; attempt++) {
+            let cz: number;
+            if (attempt === 0 && Math.abs(e.z - playerZ) < 40 && this.rng() < 0.2) {
+              cz = clamp(playerZ + (this.rng() - 0.5) * 16, minZ, maxZ);
+            } else {
+              const dir = this.rng() < 0.5 ? 1 : -1;
+              cz = clamp(e.z + dir * (10 + this.rng() * 15), minZ, maxZ);
+            }
+            const rx = this.world.getRiverCenter(cz);
+            const cx = rx + (this.rng() - 0.5) * (rw * 1.5);
+            if (this.world.getWaterDepth(cx, cz) >= 0.25) {
+              e.targetX = cx;
+              e.targetZ = cz;
+              picked = true;
+              break;
+            }
+          }
+          if (!picked) {
+            const cz = clamp(e.z + (this.rng() - 0.5) * 18, minZ, maxZ);
+            e.targetX = this.world.getRiverCenter(cz);
+            e.targetZ = cz;
           }
         }
 
-        const swirlAngle = this.simTime * 0.95 + i * 2.1;
-        const targetZ = clamp(mateZ + Math.sin(swirlAngle) * 7.5, minZ, maxZ);
-        const riverX = this.world.getRiverCenter(targetZ);
-        const targetX = clamp(
-          (mateX + riverX) * 0.5 + Math.cos(swirlAngle) * Math.min(rw * 0.85, 6.5),
-          riverX - rw * 1.1,
-          riverX + rw * 1.1
-        );
+        // Otter-to-otter separation (1.4m) so packmates never stack or conga-line
+        let sepX = 0;
+        let sepZ = 0;
+        for (let m = 0; m < cap; m++) {
+          if (m === i) continue;
+          const mate = this.otters[m];
+          if (!mate.active) continue;
+          const sx = e.x - mate.x;
+          const sz = e.z - mate.z;
+          const sSq = sx * sx + sz * sz;
+          if (sSq < 1.96 && sSq > 0.0001) {
+            const d = Math.sqrt(sSq);
+            const push = ((1.4 - d) / d) * 2.5;
+            sepX += sx * push;
+            sepZ += sz * push;
+          }
+        }
 
-        const dx = targetX - e.x;
-        const dz = targetZ - e.z;
-        const dist = Math.sqrt(dx * dx + dz * dz) || 1;
-        const spd = SPECIES_CONFIGS.otter.baseSpeed * 0.85;
-        e.vx += ((dx / dist) * spd - e.vx) * Math.min(1, dt * 4.5);
-        e.vz += ((dz / dist) * spd - e.vz) * Math.min(1, dt * 4.5);
-        e.x += e.vx * dt;
-        e.z = clamp(e.z + e.vz * dt, minZ, maxZ);
+        const steerX = (e.targetX - e.x) + sepX * 2.0;
+        const steerZ = (e.targetZ - e.z) + sepZ * 2.0;
+        const desiredYaw = Math.atan2(steerX, steerZ);
+        // Smooth turn-rate limiting for natural sweeping river curves
+        e.yaw = lerpAngle(e.yaw, desiredYaw, dt * 3.2);
+        const cruiseSpd = SPECIES_CONFIGS.otter.baseSpeed * 0.72;
+        const fDirX = Math.sin(e.yaw);
+        const fDirZ = Math.cos(e.yaw);
+
+        // Probe ahead 1.8m for dry bank / dam crest; steer toward deepest water (e.g. spillway notch!)
+        const probeX = e.x + fDirX * 1.8;
+        const probeZ = clamp(e.z + fDirZ * 1.8, minZ, maxZ);
+        const nextX = e.x + fDirX * cruiseSpd * dt;
+        const nextZ = clamp(e.z + fDirZ * cruiseSpd * dt, minZ, maxZ);
+
+        if (this.world.getWaterDepth(probeX, probeZ) >= 0.22 && this.world.getWaterDepth(nextX, nextZ) >= 0.20) {
+          e.vx = fDirX * cruiseSpd;
+          e.vz = fDirZ * cruiseSpd;
+          e.x = nextX;
+          e.z = nextZ;
+        } else {
+          // Steer smoothly toward deepest neighboring water cell (never walk over dry dam walls)
+          let bestX = -fDirX;
+          let bestZ = -fDirZ;
+          let bestDepth = -1;
+          for (let s = 0; s < FISH_PROBE_X.length; s++) {
+            const sx = e.x + FISH_PROBE_X[s] * 1.5;
+            const sz = clamp(e.z + FISH_PROBE_Z[s] * 1.5, minZ, maxZ);
+            const d = this.world.getWaterDepth(sx, sz);
+            if (d > bestDepth) {
+              bestDepth = d;
+              bestX = FISH_PROBE_X[s];
+              bestZ = FISH_PROBE_Z[s];
+            }
+          }
+          const bLen = Math.sqrt(bestX * bestX + bestZ * bestZ) || 1;
+          e.yaw = lerpAngle(e.yaw, Math.atan2(bestX, bestZ), dt * 6.0);
+          const safeX = e.x + (bestX / bLen) * cruiseSpd * 0.65 * dt;
+          const safeZ = clamp(e.z + (bestZ / bLen) * cruiseSpd * 0.65 * dt, minZ, maxZ);
+          if (this.world.getWaterDepth(safeX, safeZ) >= 0.18) {
+            e.x = safeX;
+            e.z = safeZ;
+          }
+          // Force fresh waypoint on next tick so otter routes around the dam
+          e.targetX = e.x;
+          e.targetZ = e.z;
+        }
+
         e.y += (surfaceY + Math.sin(e.phase) * 0.08 - e.y) * Math.min(1, dt * 7.0);
-        e.yaw = lerpAngle(e.yaw, Math.atan2(e.vx, e.vz), dt * 6.5);
         e.pitch = Math.sin(e.phase * 0.8) * 0.08;
-        e.roll = Math.sin(e.phase * 1.1) * 0.2;
+        e.roll = Math.sin(e.phase * 1.1) * 0.18;
 
-        // Transition to either hunt a nearby live fish OR perform a playful river hop!
-        if (e.stateTimer <= 0) {
+        // Well-fed otters (energy > 0.78) recruit a pup into an inactive slot up to cap
+        if (e.energy > 0.78 && e.cooldown <= 0 && activeOtters < cap) {
+          for (let p = 0; p < cap; p++) {
+            if (!this.otters[p].active) {
+              this.spawnOtterSlot(p, e.z);
+              const pup = this.otters[p];
+              pup.x = e.x + (this.rng() - 0.5) * 2.0;
+              pup.z = clamp(e.z + (this.rng() - 0.5) * 2.0, minZ, maxZ);
+              pup.homeX = e.homeX;
+              pup.homeZ = e.homeZ;
+              pup.groupId = e.groupId;
+              pup.scale = 0.72;
+              pup.stage = 0;
+              pup.energy = 0.65;
+              e.energy -= 0.22;
+              e.cooldown = 12.0;
+              activeOtters++;
+              break;
+            }
+          }
+        }
+
+        // Hungry (energy < 0.35) prioritizes focused hunting; otherwise mix hunting & joyful hops
+        const isHungry = e.energy < 0.35;
+        if (e.stateTimer <= 0 || isHungry) {
           let nearestFish = -1;
-          let nearestFishDistSq = 324; // 18m hunting radius
+          let nearestFishDistSq = isHungry ? 484 : 324; // 22m when hungry, 18m casual
           for (let f = 0; f < fishCap; f++) {
             const fi = this.fish[f];
             if (!fi.active) continue;
@@ -1529,11 +2175,33 @@ export class WildlifeEngine {
             }
           }
 
-          if (nearestFish >= 0 && this.rng() < 0.5) {
+          if (nearestFish >= 0 && (isHungry || this.rng() < 0.55)) {
             e.state = 'hunt';
             e.targetIdx = nearestFish;
             e.stateTimer = 5.5;
-          } else if (e.cooldown <= 0) {
+          } else if (isHungry) {
+            // Prey-switch to frogs near lilypads when no fish are within hunt range
+            let nearestFrog = -1;
+            let nearestFrogDistSq = 324; // 18m
+            for (let fr = 0; fr < frogCap; fr++) {
+              const fg = this.frogs[fr];
+              if (!fg.active) continue;
+              const fdx = fg.x - e.x;
+              const fdz = fg.z - e.z;
+              const dSq = fdx * fdx + fdz * fdz;
+              if (dSq < nearestFrogDistSq) {
+                nearestFrogDistSq = dSq;
+                nearestFrog = fr;
+              }
+            }
+            if (nearestFrog >= 0) {
+              e.state = 'hunt';
+              e.targetIdx = -(nearestFrog + 2);
+              e.stateTimer = 4.5;
+            } else {
+              e.stateTimer = 1.5;
+            }
+          } else if (e.cooldown <= 0 && e.energy > 0.45) {
             // Launch joyful river hop!
             e.state = 'hop';
             e.vy = 5.8 + this.rng() * 1.8;
@@ -1547,6 +2215,181 @@ export class WildlifeEngine {
             e.stateTimer = 1.5 + this.rng() * 2.5;
           }
         }
+      }
+
+      sanitizeEntity(e);
+    }
+
+    // Slow watershed re-colonization if active otters < 2 and fish are abundant (>= 12)
+    if (activeOtters < Math.min(2, cap) && this.cachedActiveFishCount >= 12) {
+      this.otterRecolonizeTimer += dt;
+      if (this.otterRecolonizeTimer >= 8.0) {
+        this.otterRecolonizeTimer = 0;
+        for (let i = 0; i < cap; i++) {
+          if (!this.otters[i].active) {
+            this.spawnOtterSlot(i, playerZ);
+            break;
+          }
+        }
+      }
+    } else {
+      this.otterRecolonizeTimer = 0;
+    }
+  }
+
+  // ── 7. Soaring Coastal Gulls (Thermal Circles & Occasional Swoops) ───────
+  private tickGulls(dt: number, playerX: number, playerZ: number) {
+    const cap = getSpeciesCap('gull', this.simQuality);
+    const minZ = SPECIES_CONFIGS.gull.elevationBand.minZ;
+    const maxZ = SPECIES_CONFIGS.gull.elevationBand.maxZ;
+
+    for (let i = 0; i < this.gulls.length; i++) {
+      const e = this.gulls[i];
+      if (i >= cap) {
+        e.active = false;
+        continue;
+      }
+      if (!e.active) {
+        this.spawnGullSlot(i);
+      }
+
+      // Far-zone sleep (>120m from player): step every 5th tick
+      const pdx = e.x - playerX;
+      const pdz = e.z - playerZ;
+      let stepDt = dt;
+      if (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ) {
+        if ((this.tickCount + i) % 5 !== 0) continue;
+        stepDt = Math.min(dt * 5, 0.25);
+      }
+
+      e.phase += stepDt * 3.8;
+      e.cooldown -= stepDt;
+      e.stateTimer -= stepDt;
+
+      const orbitDir = i % 2 === 0 ? 1 : -1;
+      const radius = 16 + (i % 4) * 6;
+      const angSpeed = (0.34 + (i % 3) * 0.06) * orbitDir;
+      const angle = this.simTime * angSpeed + i * 1.37;
+      const targetX = e.homeX + Math.cos(angle) * radius;
+      const targetZ = clamp(e.homeZ + Math.sin(angle) * radius, minZ, maxZ);
+
+      let targetY = -15 + 10 + (i % 5) * 2.0 + Math.sin(e.phase * 0.5) * 1.4;
+      if (e.state === 'swoop') {
+        targetY = -15 + 2.4;
+        if (e.stateTimer <= 0) {
+          e.state = 'glide';
+          e.stateTimer = 6 + this.rng() * 8;
+          e.cooldown = 8 + this.rng() * 10;
+        }
+      } else if (e.cooldown <= 0 && this.rng() < 0.015) {
+        e.state = 'swoop';
+        e.stateTimer = 2.4 + this.rng() * 1.4;
+      }
+
+      const dx = targetX - e.x;
+      const dz = targetZ - e.z;
+      const dist = Math.sqrt(dx * dx + dz * dz) || 1;
+      const spd = SPECIES_CONFIGS.gull.baseSpeed * (e.state === 'swoop' ? 1.25 : 1.0);
+      e.vx += ((dx / dist) * spd - e.vx) * Math.min(1, stepDt * 3.2);
+      e.vz += ((dz / dist) * spd - e.vz) * Math.min(1, stepDt * 3.2);
+      e.x += e.vx * stepDt;
+      e.z = clamp(e.z + e.vz * stepDt, minZ, maxZ);
+      const prevY = e.y;
+      e.y += (targetY - e.y) * Math.min(1, stepDt * 2.2);
+
+      e.yaw = lerpAngle(e.yaw, Math.atan2(e.vx, e.vz), stepDt * 4.5);
+      e.pitch = clamp(-(e.y - prevY) / Math.max(0.01, stepDt) * 0.08, -0.45, 0.45);
+      // Realistic banking roll into thermal turns
+      e.roll = lerpAngle(e.roll, orbitDir * 0.32 + Math.sin(e.phase * 1.4) * 0.08, stepDt * 3.5);
+      sanitizeEntity(e);
+    }
+  }
+
+  // ── 8. Estuary Harbor Seals (Sandy Spit Basking & Surf Patrol) ───────────
+  private tickSeals(dt: number, playerX: number, playerZ: number) {
+    const cap = getSpeciesCap('seal', this.simQuality);
+    const minZ = SPECIES_CONFIGS.seal.elevationBand.minZ;
+    const maxZ = SPECIES_CONFIGS.seal.elevationBand.maxZ;
+
+    for (let i = 0; i < this.seals.length; i++) {
+      const e = this.seals[i];
+      if (i >= cap) {
+        e.active = false;
+        continue;
+      }
+      if (!e.active) {
+        this.spawnSealSlot(i);
+      }
+
+      // Far-zone sleep (>120m from player): step every 5th tick
+      const pdx = e.x - playerX;
+      const pdz = e.z - playerZ;
+      const pDistSq = pdx * pdx + pdz * pdz;
+      let stepDt = dt;
+      if (pDistSq > FAR_ZONE_SLEEP_DIST_SQ) {
+        if ((this.tickCount + i) % 5 !== 0) continue;
+        stepDt = Math.min(dt * 5, 0.25);
+      }
+
+      e.phase += stepDt * 4.2;
+      e.stateTimer -= stepDt;
+      e.cooldown -= stepDt;
+
+      const waterY = this.getLiveWaterHeight(e.x, e.z);
+      const terrainY = this.world.getTerrainHeight(e.x, e.z);
+
+      if (e.state === 'bask') {
+        // Basking on sandy coastal spit; slide into surf when beaver approaches (<10m) or timer expires
+        e.vx *= 0.85;
+        e.vz *= 0.85;
+        e.y += (Math.max(terrainY + 0.14, waterY - 0.08) - e.y) * Math.min(1, stepDt * 4.0);
+        e.pitch = 0.04 + Math.sin(e.phase * 0.6) * 0.04;
+        e.roll = Math.sin(e.phase * 0.4) * 0.06;
+
+        if (pDistSq < 100 || e.stateTimer <= 0) {
+          e.state = 'swim';
+          e.stateTimer = 8 + this.rng() * 8;
+          const riverX = this.world.getRiverCenter(e.z);
+          e.targetX = this.clampEstuarySafeX(riverX + (this.rng() - 0.5) * 20, e.z, waterY);
+          e.targetZ = clamp(e.z + (this.rng() - 0.5) * 24, minZ, maxZ);
+          this.emitWaterSplash('splash', e.x, e.z, 0.6, 0.05, true);
+        }
+      } else {
+        // Swimming smoothly through estuary surf alongside the orcas
+        const dx = e.targetX - e.x;
+        const dz = e.targetZ - e.z;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < 9.0) {
+          if (e.stateTimer <= 0 && this.rng() < 0.45) {
+            // Haul back out toward home sandy spit
+            e.targetX = e.homeX;
+            e.targetZ = e.homeZ;
+            const hdx = e.homeX - e.x;
+            const hdz = e.homeZ - e.z;
+            if (hdx * hdx + hdz * hdz < 9.0) {
+              e.state = 'bask';
+              e.stateTimer = 6 + this.rng() * 8;
+            }
+          } else {
+            const nextZ = clamp(e.homeZ + (this.rng() - 0.5) * 28, minZ, maxZ);
+            const rx = this.world.getRiverCenter(nextZ);
+            e.targetX = this.clampEstuarySafeX(rx + (this.rng() - 0.5) * 22, nextZ, waterY);
+            e.targetZ = nextZ;
+          }
+        } else {
+          const dist = Math.sqrt(distSq);
+          const spd = SPECIES_CONFIGS.seal.baseSpeed;
+          e.vx += ((dx / dist) * spd - e.vx) * Math.min(1, stepDt * 3.5);
+          e.vz += ((dz / dist) * spd - e.vz) * Math.min(1, stepDt * 3.5);
+          e.x += e.vx * stepDt;
+          e.z = clamp(e.z + e.vz * stepDt, minZ, maxZ);
+          e.yaw = lerpAngle(e.yaw, Math.atan2(e.vx, e.vz), stepDt * 4.0);
+        }
+
+        const surfTargetY = Math.max(terrainY + 0.16, waterY - 0.12 + Math.sin(e.phase * 1.1) * 0.1);
+        e.y += (surfTargetY - e.y) * Math.min(1, stepDt * 5.0);
+        e.pitch = -Math.cos(e.phase * 1.1) * 0.1;
+        e.roll = Math.sin(e.phase * 0.9) * 0.12;
       }
 
       sanitizeEntity(e);
