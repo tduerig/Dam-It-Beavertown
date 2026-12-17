@@ -5,8 +5,8 @@ import { Platform } from 'react-native';
 import * as THREE from 'three';
 import { getGraphicsConfig } from '../utils/qualityTier';
 
-const envColorDay = new THREE.Color('#87a96b');
-const envColorNight = new THREE.Color('#1a2421');
+const envColorDay = new THREE.Color('#cfe4f2');
+const envColorNight = new THREE.Color('#111d2b');
 
 export function LightingSystem() {
   const lightRef = useRef<THREE.DirectionalLight>(null);
@@ -74,17 +74,14 @@ export function LightingSystem() {
     lightRef.current.position.set(x, y + 10, z + 20);
     lightRef.current.intensity = intensity;
     
-    // Smoothly interpolate background ambient sky color natively without reloading presets
-    const gfx = getGraphicsConfig();
-    if (!gfx.useEnvironmentMap) {
-        const bg = state.scene.background;
-        if (bg instanceof THREE.Color) {
-            bg.lerpColors(envColorNight, envColorDay, Math.min(1, intensity / 1.5));
-        }
-    } else {
-        if (state.scene.fog) {
-            state.scene.fog.color.lerpColors(envColorNight, envColorDay, Math.min(1, intensity / 1.5));
-        }
+    // Smoothly interpolate background & fog colors in harmony with SkyDome across all tiers
+    const dayBlend = Math.min(1, intensity / 1.5);
+    const bg = state.scene.background;
+    if (bg instanceof THREE.Color) {
+      bg.lerpColors(envColorNight, envColorDay, dayBlend);
+    }
+    if (state.scene.fog) {
+      state.scene.fog.color.lerpColors(envColorNight, envColorDay, dayBlend);
     }
   });
 

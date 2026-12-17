@@ -14,7 +14,7 @@ import type { QualityLevel } from './qualityTier';
  *   - turtle: Giant Sea Turtle & Desert Tortoise (`sea_turtle` / `desert_tortoise`)
  */
 
-export type WildlifeSpeciesId = 'bear' | 'orca' | 'fish' | 'frog' | 'turtle' | 'otter';
+export type WildlifeSpeciesId = 'bear' | 'orca' | 'fish' | 'frog' | 'turtle' | 'otter' | 'gull' | 'seal';
 
 export interface SpeciesPalette {
   primary: string;
@@ -50,7 +50,17 @@ export const WILDLIFE_POOL_CAPS: Record<WildlifeSpeciesId, number> = {
   frog: 20,
   turtle: 10,
   otter: 8,
+  gull: 10,
+  seal: 7,
 };
+
+/** Fish life-stage hydrodynamic & nursery parameters (0=fry, 1=juvenile, 2=adult) */
+export const FISH_STAGES = {
+  maxSwimSpeed: [1.05, 1.75, 2.35] as const,
+  scale: [0.55, 0.85, 1.15] as const,
+  fryToJuvAge: 14,   // seconds of calm-water maturation
+  juvToAdultAge: 32, // seconds of calm-water maturation
+} as const;
 
 /** Hydrology thresholds matching src/utils/ecology.ts */
 export const POND_HYDROLOGY = {
@@ -177,6 +187,42 @@ export const SPECIES_CONFIGS: Record<WildlifeSpeciesId, SpeciesBiomeConfig> = {
       eye: '#111827',
     },
     caps: { low: 3, medium: 5, high: 8 },
+  },
+  gull: {
+    id: 'gull',
+    label: 'Coastal Gull',
+    zone: 'deep_estuary',
+    elevationBand: {
+      minZ: 120,
+      maxZ: 270,
+    },
+    baseSpeed: 8.5,
+    radius: 0.9,
+    palette: {
+      primary: '#F8FAFC',   // Crisp white seabird body
+      secondary: '#64748B', // Slate-gray swept wings
+      accent: '#F59E0B',    // Golden beak & feet
+      eye: '#0F172A',
+    },
+    caps: { low: 4, medium: 7, high: 10 },
+  },
+  seal: {
+    id: 'seal',
+    label: 'Estuary Harbor Seal',
+    zone: 'deep_estuary',
+    elevationBand: {
+      minZ: 132,
+      maxZ: 245,
+    },
+    baseSpeed: 3.6,
+    radius: 1.0,
+    palette: {
+      primary: '#64748B',   // Speckled slate-brown harbor seal coat
+      secondary: '#CBD5E1', // Pale mottled belly
+      accent: '#334155',    // Dark flippers & snout
+      eye: '#0F172A',
+    },
+    caps: { low: 3, medium: 5, high: 7 },
   },
 };
 

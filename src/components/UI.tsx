@@ -8,17 +8,22 @@ import { Minimap, MinimapLegend } from './Minimap';
 import { ElevationGauge } from './ElevationGauge';
 import { Gesture, GestureDetector, GestureType } from 'react-native-gesture-handler';
 import { SaveLoadModal } from './SaveLoadModal';
+import { WatershedNewsOverlay } from './WatershedNewsOverlay';
 
 type ActionButtonName = 'jump' | 'crouch' | 'action1' | 'action2' | 'action3';
 
 const ActionButton = React.memo(({
   icon: Icon,
   actionName,
+  label,
+  compact = false,
   gestureRef,
   simultaneousRefs,
 }: {
   icon: any;
   actionName: ActionButtonName;
+  label: string;
+  compact?: boolean;
   gestureRef?: React.MutableRefObject<GestureType | undefined>;
   simultaneousRefs?: React.MutableRefObject<GestureType | undefined>[];
 }) => {
@@ -53,12 +58,20 @@ const ActionButton = React.memo(({
 
   return (
     <GestureDetector gesture={gesture}>
-      <View style={styles.actionButton} pointerEvents="auto">
+      <View
+        style={[
+          styles.actionButton,
+          compact && styles.actionButtonCompact,
+        ]}
+        pointerEvents="auto"
+        accessibilityLabel={label}
+      >
         <Animated.View
           style={[StyleSheet.absoluteFill, styles.actionButtonPressedOverlay, { opacity: pressedOpacity }]}
           pointerEvents="none"
         />
-        <Icon color="#fff" size={24} />
+        <Icon color="#fff" size={compact ? 18 : 22} />
+        <Text style={[styles.actionLabel, compact && styles.actionLabelCompact]}>{label}</Text>
       </View>
     </GestureDetector>
   );
@@ -74,6 +87,7 @@ const MobileGestureOverlay = React.memo(({
   rightStickX,
   rightStickY,
   rightStickOpacity,
+  compact = false,
 }: {
   doubleTapJump: GestureType;
   leftPan: GestureType;
@@ -84,6 +98,7 @@ const MobileGestureOverlay = React.memo(({
   rightStickX: Animated.Value;
   rightStickY: Animated.Value;
   rightStickOpacity: Animated.Value;
+  compact?: boolean;
 }) => (
   <View style={styles.gestureOverlay} pointerEvents="box-none">
     <GestureDetector gesture={doubleTapJump}>
@@ -92,10 +107,19 @@ const MobileGestureOverlay = React.memo(({
 
     {/* Static Left Joystick */}
     <GestureDetector gesture={leftPan}>
-      <View style={[styles.joystickBase, styles.joystickLeft]} pointerEvents="auto">
+      <View
+        style={[
+          styles.joystickBase,
+          styles.joystickLeft,
+          compact && styles.joystickBaseCompact,
+          compact && { left: 18 },
+        ]}
+        pointerEvents="auto"
+      >
         <Animated.View
           style={[
             styles.joystickNub,
+            compact && styles.joystickNubCompact,
             { transform: [{ translateX: leftStickX }, { translateY: leftStickY }], opacity: leftStickOpacity },
           ]}
           pointerEvents="none"
@@ -105,10 +129,19 @@ const MobileGestureOverlay = React.memo(({
 
     {/* Static Right Joystick */}
     <GestureDetector gesture={rightPan}>
-      <View style={[styles.joystickBase, styles.joystickRight]} pointerEvents="auto">
+      <View
+        style={[
+          styles.joystickBase,
+          styles.joystickRight,
+          compact && styles.joystickBaseCompact,
+          compact && { right: 18 },
+        ]}
+        pointerEvents="auto"
+      >
         <Animated.View
           style={[
             styles.joystickNub,
+            compact && styles.joystickNubCompact,
             { transform: [{ translateX: rightStickX }, { translateY: rightStickY }], opacity: rightStickOpacity },
           ]}
           pointerEvents="none"
@@ -125,6 +158,7 @@ const MobileActionsOverlay = React.memo(({
   action2BtnRef,
   action3BtnRef,
   allMobileGestureRefs,
+  compact = false,
 }: {
   jumpBtnRef: React.MutableRefObject<GestureType | undefined>;
   crouchBtnRef: React.MutableRefObject<GestureType | undefined>;
@@ -132,21 +166,22 @@ const MobileActionsOverlay = React.memo(({
   action2BtnRef: React.MutableRefObject<GestureType | undefined>;
   action3BtnRef: React.MutableRefObject<GestureType | undefined>;
   allMobileGestureRefs: React.MutableRefObject<GestureType | undefined>[];
+  compact?: boolean;
 }) => (
-  <View style={styles.mobileActionsRight} pointerEvents="box-none">
-    <View style={styles.actionRow}>
+  <View style={[styles.mobileActionsRight, compact && { bottom: 112, right: 18, gap: 8 }]} pointerEvents="box-none">
+    <View style={[styles.actionRow, compact && { gap: 8 }]}>
       {/* Jump */}
-      <ActionButton icon={ArrowUp} actionName="jump" gestureRef={jumpBtnRef} simultaneousRefs={allMobileGestureRefs} />
+      <ActionButton icon={ArrowUp} actionName="jump" label="Jump" compact={compact} gestureRef={jumpBtnRef} simultaneousRefs={allMobileGestureRefs} />
       {/* Crouch/Dive */}
-      <ActionButton icon={ArrowDown} actionName="crouch" gestureRef={crouchBtnRef} simultaneousRefs={allMobileGestureRefs} />
+      <ActionButton icon={ArrowDown} actionName="crouch" label="Slow" compact={compact} gestureRef={crouchBtnRef} simultaneousRefs={allMobileGestureRefs} />
     </View>
-    <View style={styles.actionRow}>
+    <View style={[styles.actionRow, compact && { gap: 8 }]}>
       {/* Action 1 */}
-      <ActionButton icon={Hammer} actionName="action1" gestureRef={action1BtnRef} simultaneousRefs={allMobileGestureRefs} />
+      <ActionButton icon={Hammer} actionName="action1" label="Act" compact={compact} gestureRef={action1BtnRef} simultaneousRefs={allMobileGestureRefs} />
       {/* Action 2 */}
-      <ActionButton icon={TreePine} actionName="action2" gestureRef={action2BtnRef} simultaneousRefs={allMobileGestureRefs} />
+      <ActionButton icon={TreePine} actionName="action2" label="Stick" compact={compact} gestureRef={action2BtnRef} simultaneousRefs={allMobileGestureRefs} />
       {/* Action 3 */}
-      <ActionButton icon={Droplets} actionName="action3" gestureRef={action3BtnRef} simultaneousRefs={allMobileGestureRefs} />
+      <ActionButton icon={Droplets} actionName="action3" label="Mud" compact={compact} gestureRef={action3BtnRef} simultaneousRefs={allMobileGestureRefs} />
     </View>
   </View>
 ));
@@ -154,9 +189,11 @@ const MobileActionsOverlay = React.memo(({
 export function UI() {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const isCompact = windowWidth < 600 || windowHeight < 600;
+  const isShortLandscape = windowHeight < 500;
 
   const gameState = useGameStore((state) => state.gameState);
   const setGameState = useGameStore((state) => state.setGameState);
+  const startReport = useGameStore((state) => state.startReport);
   const setPlayerPosition = useGameStore((state) => state.setPlayerPosition);
   
   // React 19 RN-Web SyntheticEvent Bypass
@@ -184,12 +221,26 @@ export function UI() {
   }, [setGameState]);
   const inventory = useGameStore((state) => state.inventory);
   const rainIntensity = useGameStore((state) => state.rainIntensity);
+  const setRainIntensity = useGameStore((state) => state.setRainIntensity);
   const autopilot = useGameStore((state) => state.autopilot);
   const aiState = useGameStore((state) => state.aiState);
   const setAutopilot = useGameStore((state) => state.setAutopilot);
   const resetGame = useGameStore((state) => state.resetGame);
   const [saveModalVisible, setSaveModalVisible] = useState(false);
   const [saveModalMode, setSaveModalMode] = useState<'save' | 'load'>('save');
+  const [confirmNewGame, setConfirmNewGame] = useState(false);
+
+  useEffect(() => {
+    if (gameState !== 'paused') {
+      setConfirmNewGame(false);
+    }
+  }, [gameState]);
+
+  const cycleRainIntensity = () => {
+    const steps = [0, 0.4, 0.8, 1.0];
+    const next = steps.find((v) => v > rainIntensity + 0.05) ?? 0;
+    setRainIntensity(next);
+  };
   const stats = useGameStore((state) => state.stats);
   const settings = useGameStore((state) => state.settings);
   const setSetting = useGameStore((state) => state.setSetting);
@@ -375,66 +426,121 @@ export function UI() {
       {/* Start & Pause Menu Overlay */}
       {(gameState === 'start_menu' || gameState === 'paused') && (
         <ScrollView 
-          style={[styles.startMenuWrapper, gameState === 'start_menu' && { backgroundColor: 'transparent' }]} 
-          contentContainerStyle={[styles.startMenu, isCompact && { paddingVertical: 40 }]} 
+          style={[
+            styles.startMenuWrapper,
+            gameState === 'start_menu' && { backgroundColor: 'transparent' },
+            gameState === 'paused' && { backgroundColor: 'rgba(8, 13, 24, 0.92)' },
+          ]} 
+          contentContainerStyle={[
+            styles.startMenu,
+            isCompact && { paddingVertical: 40 },
+            isShortLandscape && gameState === 'paused' && { paddingVertical: 10, paddingHorizontal: 14 },
+          ]} 
           pointerEvents="auto"
         >
-          <Text style={[styles.title, isCompact && { fontSize: 32 }]}>{gameState === 'paused' ? 'PAUSED' : 'Beavers Dam It!'}</Text>
+          <Text style={[
+            styles.title,
+            isCompact && { fontSize: 32 },
+            isShortLandscape && gameState === 'paused' && { fontSize: 22, marginBottom: 6 },
+          ]}>
+            {gameState === 'paused' ? 'PAUSED' : 'Beavers Dam It!'}
+          </Text>
           {gameState === 'start_menu' && <Text style={[styles.subtitle, isCompact && { fontSize: 14, marginBottom: 16 }]}>Protect the ecosystem. Build the ultimate dam.</Text>}
           
           {gameState === 'paused' && (
-            <View style={[styles.menuBlocksContainer, isCompact && { flexDirection: 'column', gap: 12 }]}>
+            <View style={[
+              styles.menuBlocksContainer,
+              isCompact && !isShortLandscape && { flexDirection: 'column', gap: 12 },
+              isShortLandscape && {
+                flexDirection: 'row',
+                flexWrap: 'nowrap',
+                alignItems: 'stretch',
+                gap: 12,
+                marginBottom: 10,
+                width: '100%',
+                maxWidth: 680,
+              },
+            ]}>
               {/* Stats Block */}
-              <View style={[styles.menuCard, isCompact && { width: '100%', maxWidth: 320, padding: 12 }]}>
-                <Text style={styles.menuCardTitle}>Lifetime Stats</Text>
-                <Text style={styles.menuStatText}>Max Water Coverage: <Text style={styles.controlsHighlight}>{stats.maxWaterCoverage}%</Text></Text>
-                <Text style={styles.menuStatText}>Mud Dug: <Text style={styles.controlsHighlight}>{stats.mudDug}</Text></Text>
-                <Text style={styles.menuStatText}>Mud Patted: <Text style={styles.controlsHighlight}>{stats.mudPatted}</Text></Text>
-                <Text style={styles.menuStatText}>Trees Downed: <Text style={styles.controlsHighlight}>{stats.treesDowned}</Text></Text>
-                <Text style={styles.menuStatText}>Sticks Placed: <Text style={styles.controlsHighlight}>{stats.sticksPlaced}</Text></Text>
-                <Text style={styles.menuStatText}>Massive Oaks Felled: <Text style={styles.controlsHighlight}>{stats.massiveTreesFelled}</Text></Text>
-                <Text style={styles.menuStatText}>Snacks Eaten: <Text style={styles.controlsHighlight}>{stats.snacksEaten}</Text></Text>
+              <View style={[
+                styles.menuCard,
+                isCompact && !isShortLandscape && { width: '100%', maxWidth: 320, padding: 12 },
+                isShortLandscape && { flex: 1, width: undefined, padding: 10 },
+              ]}>
+                <Text style={[styles.menuCardTitle, isShortLandscape && { fontSize: 13, marginBottom: 6, paddingBottom: 4 }]}>Lifetime Stats</Text>
+                <Text style={[styles.menuStatText, isShortLandscape && { fontSize: 11, marginBottom: 3 }]}>Max Water Coverage: <Text style={styles.controlsHighlight}>{stats.maxWaterCoverage}%</Text></Text>
+                <Text style={[styles.menuStatText, isShortLandscape && { fontSize: 11, marginBottom: 3 }]}>Mud Dug: <Text style={styles.controlsHighlight}>{stats.mudDug}</Text></Text>
+                <Text style={[styles.menuStatText, isShortLandscape && { fontSize: 11, marginBottom: 3 }]}>Mud Patted: <Text style={styles.controlsHighlight}>{stats.mudPatted}</Text></Text>
+                <Text style={[styles.menuStatText, isShortLandscape && { fontSize: 11, marginBottom: 3 }]}>Trees Downed: <Text style={styles.controlsHighlight}>{stats.treesDowned}</Text></Text>
+                <Text style={[styles.menuStatText, isShortLandscape && { fontSize: 11, marginBottom: 3 }]}>Sticks Placed: <Text style={styles.controlsHighlight}>{stats.sticksPlaced}</Text></Text>
+                <Text style={[styles.menuStatText, isShortLandscape && { fontSize: 11, marginBottom: 3 }]}>Massive Oaks Felled: <Text style={styles.controlsHighlight}>{stats.massiveTreesFelled}</Text></Text>
+                <Text style={[styles.menuStatText, isShortLandscape && { fontSize: 11, marginBottom: 0 }]}>Snacks Eaten: <Text style={styles.controlsHighlight}>{stats.snacksEaten}</Text></Text>
               </View>
 
               {/* Save / Load & Settings Block */}
-              <View style={[styles.menuCard, isCompact && { width: '100%', maxWidth: 320, padding: 12 }]}>
-                <Text style={styles.menuCardTitle}>Settings & State</Text>
-                <Pressable style={styles.settingsToggleButton} onPress={() => setSetting('showStatsOverlay', !settings.showStatsOverlay)}>
-                  <Text style={styles.settingsToggleText}>
+              <View style={[
+                styles.menuCard,
+                isCompact && !isShortLandscape && { width: '100%', maxWidth: 320, padding: 12 },
+                isShortLandscape && { flex: 1.2, width: undefined, padding: 10 },
+              ]}>
+                <Text style={[styles.menuCardTitle, isShortLandscape && { fontSize: 13, marginBottom: 6, paddingBottom: 4 }]}>Settings & State</Text>
+                <Pressable style={[styles.settingsToggleButton, isShortLandscape && { padding: 7 }]} onPress={() => setSetting('showStatsOverlay', !settings.showStatsOverlay)}>
+                  <Text style={[styles.settingsToggleText, isShortLandscape && { fontSize: 11 }]}>
                     Perf Stats Overlay: {settings.showStatsOverlay ? 'ENABLED' : 'DISABLED'}
                   </Text>
                 </Pressable>
-                <View style={[styles.saveLoadRow, isCompact && { marginTop: 8 }]}>
-                  <Pressable style={styles.saveLoadBtn} onPress={() => { setSaveModalMode('save'); setSaveModalVisible(true); }}>
-                    <Save color="#fff" size={20} />
-                    <Text style={styles.saveLoadText}>Save</Text>
+                <View style={[styles.saveLoadRow, isCompact && { marginTop: 6 }, isShortLandscape && { gap: 8 }]}>
+                  <Pressable style={[styles.saveLoadBtn, isShortLandscape && { padding: 7 }]} onPress={() => { setSaveModalMode('save'); setSaveModalVisible(true); }}>
+                    <Save color="#fff" size={isShortLandscape ? 16 : 20} />
+                    <Text style={[styles.saveLoadText, isShortLandscape && { fontSize: 12 }]}>Save</Text>
                   </Pressable>
-                  <Pressable style={styles.saveLoadBtn} onPress={() => { setSaveModalMode('load'); setSaveModalVisible(true); }}>
-                    <FolderOpen color="#fff" size={20} />
-                    <Text style={styles.saveLoadText}>Load</Text>
+                  <Pressable style={[styles.saveLoadBtn, isShortLandscape && { padding: 7 }]} onPress={() => { setSaveModalMode('load'); setSaveModalVisible(true); }}>
+                    <FolderOpen color="#fff" size={isShortLandscape ? 16 : 20} />
+                    <Text style={[styles.saveLoadText, isShortLandscape && { fontSize: 12 }]}>Load</Text>
                   </Pressable>
                 </View>
-                <Pressable style={[styles.settingsToggleButton, { marginTop: 8, backgroundColor: 'rgba(239, 68, 68, 0.3)', borderColor: 'rgba(239, 68, 68, 0.5)' }]} onPress={() => resetGame()}>
-                  <Text style={[styles.settingsToggleText, { color: '#f87171' }]}>
-                    NEW GAME
+                <Pressable
+                  style={[
+                    styles.settingsToggleButton,
+                    {
+                      marginTop: isShortLandscape ? 6 : 8,
+                      padding: isShortLandscape ? 7 : 10,
+                      backgroundColor: confirmNewGame ? 'rgba(220, 38, 38, 0.55)' : 'rgba(239, 68, 68, 0.3)',
+                      borderColor: confirmNewGame ? '#f87171' : 'rgba(239, 68, 68, 0.5)',
+                    },
+                  ]}
+                  onPress={() => {
+                    if (!confirmNewGame) {
+                      setConfirmNewGame(true);
+                    } else {
+                      setConfirmNewGame(false);
+                      resetGame();
+                    }
+                  }}
+                >
+                  <Text style={[styles.settingsToggleText, { color: confirmNewGame ? '#fef2f2' : '#f87171' }, isShortLandscape && { fontSize: 11 }]}>
+                    {confirmNewGame ? '⚠️ CONFIRM NEW?' : 'NEW GAME'}
                   </Text>
                 </Pressable>
 
                 {/* Quality Tier Controls */}
-                <View style={{ marginTop: 12 }}>
-                  <Text style={[styles.menuStatText, { fontWeight: 'bold', marginBottom: 4, color: '#fef3c7' }]}>Quality Tiers</Text>
+                <View style={{ marginTop: isShortLandscape ? 6 : 12 }}>
+                  <Text style={[styles.menuStatText, { fontWeight: 'bold', marginBottom: 4, color: '#fef3c7' }, isShortLandscape && { fontSize: 11 }]}>Quality Tiers</Text>
                   {(['simulation', 'graphics', 'rendering'] as const).map(aspect => (
-                    <View key={aspect} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6, gap: 6 }}>
-                      <Text style={[styles.menuStatText, { width: 70, fontSize: 11, textTransform: 'capitalize' }]}>{aspect}</Text>
+                    <View key={aspect} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: isShortLandscape ? 4 : 6, gap: 6 }}>
+                      <Text style={[styles.menuStatText, { width: 68, fontSize: 11, marginBottom: 0, textTransform: 'capitalize' }]}>{aspect}</Text>
                       {(['low', 'medium', 'high'] as QualityLevel[]).map(level => {
                         const isActive = settings.quality[aspect] === level;
                         return (
                           <Pressable
                             key={level}
                             style={[{
-                              paddingHorizontal: 8,
+                              minHeight: 34,
+                              justifyContent: 'center',
+                              alignItems: 'center',
+                              paddingHorizontal: 10,
                               paddingVertical: 4,
-                              borderRadius: 4,
+                              borderRadius: 6,
                               borderWidth: 1,
                               borderColor: isActive ? '#facc15' : 'rgba(255,255,255,0.2)',
                               backgroundColor: isActive ? 'rgba(250, 204, 21, 0.25)' : 'transparent',
@@ -457,8 +563,8 @@ export function UI() {
                 </View>
               </View>
 
-              {/* Mobile Minimap Legend when Paused */}
-              {isMobile && (
+              {/* Mobile Minimap Legend when Paused (hidden in compact 2-col landscape so Resume fits without scroll) */}
+              {isMobile && !isShortLandscape && (
                 <View style={[styles.menuCard, isCompact && { width: '100%', maxWidth: 320, padding: 0 }]} pointerEvents="none">
                    <MinimapLegend />
                 </View>
@@ -466,11 +572,17 @@ export function UI() {
             </View>
           )}
 
-          <View style={styles.startActionsContainer}>
+          <View style={[styles.startActionsContainer, isShortLandscape && gameState === 'paused' && { marginBottom: 4, gap: 8 }]}>
             <Pressable 
               ref={playButtonRef}
-              style={({ pressed }) => [styles.startButton, pressed && styles.startButtonPressed, isCompact && { paddingHorizontal: 32 }]}
+              style={({ pressed }) => [
+                styles.startButton,
+                pressed && styles.startButtonPressed,
+                isCompact && { paddingHorizontal: 32 },
+                isShortLandscape && gameState === 'paused' && { paddingHorizontal: 28, paddingVertical: 10, marginBottom: 0 },
+              ]}
               onPress={() => {
+                setConfirmNewGame(false);
                 if (gameState === 'start_menu') {
                     const spawnZ = 15;
                     const spawnX = getRiverCenter(spawnZ) + RIVER_WIDTH + 4;
@@ -479,7 +591,13 @@ export function UI() {
                 setGameState('playing');
               }}
             >
-              <Text style={[styles.startButtonText, isCompact && { fontSize: 18 }]}>{gameState === 'paused' ? 'RESUME SIMULATION' : 'Start Game'}</Text>
+              <Text style={[
+                styles.startButtonText,
+                isCompact && { fontSize: 18 },
+                isShortLandscape && gameState === 'paused' && { fontSize: 15, letterSpacing: 1.5 },
+              ]}>
+                {gameState === 'paused' ? 'RESUME SIMULATION' : 'Start Game'}
+              </Text>
             </Pressable>
 
             {gameState === 'start_menu' && (
@@ -510,6 +628,7 @@ export function UI() {
               rightStickX={rightStickX}
               rightStickY={rightStickY}
               rightStickOpacity={rightStickOpacity}
+              compact={isShortLandscape}
             />
           )}
 
@@ -518,35 +637,54 @@ export function UI() {
 
       {/* HUD: Inventory & Environment */}
       {gameState === 'playing' && (
-        <View style={styles.hudTopLeft} pointerEvents="box-none">
-          <View style={styles.statsBox}>
-            <View style={styles.statRow}>
-              <TreePine color="#d97706" size={24} />
-              <Text style={styles.statText}>{inventory.sticks}</Text>
+        <View style={[styles.hudTopLeft, isShortLandscape && { top: 6 }]} pointerEvents="box-none">
+          <View style={[styles.statsBox, isShortLandscape && { paddingVertical: 4, paddingHorizontal: 8 }]}>
+            <View style={[styles.statRow, isShortLandscape && { marginRight: 10 }]}>
+              <TreePine color="#d97706" size={isShortLandscape ? 20 : 24} />
+              <Text style={[styles.statText, isShortLandscape && { fontSize: 15 }]}>{inventory.sticks}</Text>
             </View>
-            <View style={styles.statRow}>
-              <Droplets color="#78350f" size={24} />
-              <Text style={styles.statText}>{inventory.mud}</Text>
+            <View style={[styles.statRow, isShortLandscape && { marginRight: 10 }]}>
+              <Droplets color="#78350f" size={isShortLandscape ? 20 : 24} />
+              <Text style={[styles.statText, isShortLandscape && { fontSize: 15 }]}>{inventory.mud}</Text>
             </View>
-            <View style={styles.statRow}>
-              <Leaf color="#2ecc71" size={24} />
-              <Text style={styles.statText}>{stats.snacksEaten}</Text>
+            <View style={[styles.statRow, isShortLandscape && { marginRight: 10 }]}>
+              <Leaf color="#2ecc71" size={isShortLandscape ? 20 : 24} />
+              <Text style={[styles.statText, isShortLandscape && { fontSize: 15 }]}>{stats.snacksEaten}</Text>
             </View>
-            <View style={[styles.statRow, styles.borderLeft]}>
-              <CloudRain color={rainIntensity > 0 ? '#60a5fa' : '#6b7280'} size={24} />
-              <Text style={styles.statText}>{Math.round(rainIntensity * 100)}%</Text>
-            </View>
-            <Pressable 
-              style={[styles.statRow, styles.borderLeft]} 
-              onPress={() => setAutopilot(!autopilot)}
+            <Pressable
+              style={[
+                styles.statRow,
+                styles.borderLeft,
+                styles.hudTouchBtn,
+                isShortLandscape && { paddingLeft: 10, paddingRight: 6 },
+                rainIntensity > 0 && styles.rainPillActive,
+              ]}
+              onPress={cycleRainIntensity}
+              accessibilityLabel="Cycle Rain Intensity"
             >
-              <Bot color={autopilot ? "#facc15" : "#9ca3af"} size={24} />
+              <CloudRain color={rainIntensity > 0 ? '#60a5fa' : '#9ca3af'} size={isShortLandscape ? 20 : 24} />
+              <Text style={[styles.statText, isShortLandscape && { fontSize: 14 }]}>{Math.round(rainIntensity * 100)}%</Text>
             </Pressable>
             <Pressable 
-              style={[styles.statRow, styles.borderLeft, { marginRight: 0 }]} 
-              onPress={() => setGameState('paused')}
+              style={[styles.statRow, styles.borderLeft, styles.hudTouchBtn, isShortLandscape && { paddingLeft: 8, paddingRight: 4 }]} 
+              onPress={() => setAutopilot(!autopilot)}
+              accessibilityLabel="Toggle Beaver Autopilot"
             >
-              <Settings color="#9ca3af" size={24} />
+              <Bot color={autopilot ? "#facc15" : "#9ca3af"} size={isShortLandscape ? 20 : 24} />
+            </Pressable>
+            <Pressable 
+              style={[styles.statRow, styles.borderLeft, styles.hudTouchBtn, isShortLandscape && { paddingLeft: 8, paddingRight: 4 }]} 
+              onPress={() => startReport()}
+              accessibilityLabel="Watershed Report Broadcast"
+            >
+              <Text style={{ fontSize: isShortLandscape ? 16 : 18 }}>📺</Text>
+            </Pressable>
+            <Pressable 
+              style={[styles.statRow, styles.borderLeft, styles.hudTouchBtn, { marginRight: 0 }, isShortLandscape && { paddingLeft: 8, paddingRight: 2 }]} 
+              onPress={() => setGameState('paused')}
+              accessibilityLabel="Pause and Settings"
+            >
+              <Settings color="#9ca3af" size={isShortLandscape ? 20 : 24} />
             </Pressable>
           </View>
           
@@ -569,6 +707,7 @@ export function UI() {
           action2BtnRef={action2BtnRef}
           action3BtnRef={action3BtnRef}
           allMobileGestureRefs={allMobileGestureRefs}
+          compact={isShortLandscape}
         />
       )}
 
@@ -590,6 +729,9 @@ export function UI() {
       <Minimap />
         </View>
       )}
+      {/* BNN Watershed News Broadcast Overlay */}
+      <WatershedNewsOverlay />
+
       {/* Save/Load Modal */}
       <SaveLoadModal
         visible={saveModalVisible}
@@ -807,6 +949,17 @@ const styles = StyleSheet.create({
     paddingLeft: 16,
     marginRight: 0,
   },
+  hudTouchBtn: {
+    minWidth: 38,
+    minHeight: 38,
+    justifyContent: 'center',
+    paddingRight: 8,
+    borderRadius: 6,
+  },
+  rainPillActive: {
+    backgroundColor: 'rgba(59, 130, 246, 0.22)',
+    borderColor: 'rgba(96, 165, 250, 0.45)',
+  },
   statText: {
     color: '#fff',
     fontSize: 18,
@@ -836,6 +989,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  actionButtonCompact: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+  },
+  actionLabel: {
+    color: '#fff',
+    fontSize: 9,
+    fontWeight: '800',
+    marginTop: 1,
+    letterSpacing: 0.3,
+  },
+  actionLabelCompact: {
+    fontSize: 8,
+    marginTop: 0,
   },
   actionButtonPressed: {
     backgroundColor: 'rgba(255, 255, 255, 0.3)',
@@ -879,6 +1048,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  joystickBaseCompact: {
+    bottom: 14,
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+  },
   joystickLeft: {
     left: 40,
   },
@@ -894,5 +1069,10 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.3,
     shadowRadius: 3,
+  },
+  joystickNubCompact: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
   },
 });

@@ -33,7 +33,7 @@ export function WaterRenderer() {
     
     const interval = setInterval(() => {
       const state = useGameStore.getState();
-      if (state.gameState !== 'playing') return;
+      if (state.gameState !== 'playing' && state.gameState !== 'report') return;
       
       if (isUpdating) return; // Prevent Hermes callback queue lockup on slow devices!
       isUpdating = true;
@@ -56,7 +56,7 @@ export function WaterRenderer() {
         tickCount = 0;
         let waterCount = 0;
         for (let i = 0; i < WATER_SIZE * WATER_SIZE; i++) {
-          if (waterEngine.W[i] > -50.0) waterCount++;
+          if (waterEngine.W[i] > 0.08) waterCount++;
         }
         const pct = Math.round((waterCount / Math.max(1, WATER_SIZE * WATER_SIZE)) * 100);
         state.updateMaxWaterCoverage(pct);
@@ -73,7 +73,7 @@ export function WaterRenderer() {
 
   useFrame((state, delta) => { 
     const { gameState } = useGameStore.getState();
-    if (gameState !== 'playing') return;
+    if (gameState !== 'playing' && gameState !== 'report') return;
        
     if (meshRef.current && geoRef.current) {
       const renderConfig = getRenderConfig();

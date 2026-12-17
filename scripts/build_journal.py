@@ -72,6 +72,19 @@ def make_experiment_card(exp, idx):
     has_wildlife = any(v > 0 for v in bPondLife + cPondLife)
     bFishEaten = beaver[-1].get('fishEaten', 0) if beaver else 0
     bOtterHops = beaver[-1].get('otterHops', 0) if beaver else 0
+    bFrogsEaten = beaver[-1].get('frogsEaten', 0) if beaver else 0
+
+    # Hydrodynamic food-web telemetry (backwards-compatible with Runs 001-010)
+    bFishFry = [d.get('fishFry', 0) for d in beaver]
+    bFishAdult = [d.get('fishAdult', 0) for d in beaver]
+    bOtterSatPct = [round(d.get('avgOtterEnergy', 0) * 100) for d in beaver]
+    bSpawned = [d.get('fishSpawned', 0) for d in beaver]
+    cSpawned = [d.get('fishSpawned', 0) for d in control]
+    bWashedOut = [d.get('fishWashedOut', 0) for d in beaver]
+    cWashedOut = [d.get('fishWashedOut', 0) for d in control]
+    bMaturity = [d.get('wetlandMaturity', 0) for d in beaver]
+    cMaturity = [d.get('wetlandMaturity', 0) for d in control]
+    has_foodweb = any('wetlandMaturity' in d or 'fishSpawned' in d or 'avgOtterEnergy' in d for d in beaver + control)
     
     aiLabels = list(ai.keys())
     aiData = [str(round(ai[k] / 1000.0, 1)) for k in aiLabels]
@@ -121,6 +134,28 @@ def make_experiment_card(exp, idx):
         wildlife_stats_html = f'''
                 <div class="stat-row"><span>Fish Eaten (Otters)</span><span class="stat-val">{bFishEaten}</span></div>
                 <div class="stat-row"><span>Otter River Hops</span><span class="stat-val">{bOtterHops}</span></div>'''
+        if has_foodweb:
+            wildlife_stats_html += f'''
+                <div class="stat-row"><span>Frogs Eaten (Prey Switch)</span><span class="stat-val">{bFrogsEaten}</span></div>
+                <div class="stat-row"><span>Fish Fry Spawned (B/C)</span><span class="stat-val">{bSpawned[-1] if bSpawned else 0} / {cSpawned[-1] if cSpawned else 0}</span></div>
+                <div class="stat-row"><span>Fish Washed Out (B/C)</span><span class="stat-val">{bWashedOut[-1] if bWashedOut else 0} / {cWashedOut[-1] if cWashedOut else 0}</span></div>'''
+            wildlife_chart_html += f'''
+        <div class="chart-grid">
+            <div class="chart-card">
+                <h3>Predator-Prey Dynamics (Fish Fry / Adults vs. Otters &amp; Satiety %)</h3>
+                <div class="chart-box"><canvas id="foodweb_pred_{eid}"></canvas></div>
+            </div>
+            <div class="chart-card">
+                <h3>Nursery Recruitment vs. Washout (Spawned vs. Washed Out)</h3>
+                <div class="chart-box"><canvas id="foodweb_nursery_{eid}"></canvas></div>
+            </div>
+        </div>
+        <div class="chart-grid">
+            <div class="chart-card" style="grid-column: span 2;">
+                <h3>Wetland Maturity / Trophic Cascade Index (Beaver vs. Control)</h3>
+                <div class="chart-box"><canvas id="foodweb_maturity_{eid}"></canvas></div>
+            </div>
+        </div>'''
         wildlife_script_js = f'''
         mkLine('wildlife_total_{eid}', {json.dumps(bPondLife)}, {json.dumps(cPondLife)}, '#f472b6', 'Wildlife');
         new Chart(document.getElementById('wildlife_species_{eid}'), {{
@@ -134,6 +169,31 @@ def make_experiment_card(exp, idx):
                 ]
             }}, options: opts
         }});'''
+        if has_foodweb:
+            wildlife_script_js += f'''
+        new Chart(document.getElementById('foodweb_pred_{eid}'), {{
+            type: 'line', data: {{
+                labels: L,
+                datasets: [
+                    {{ label: 'Fish Fry', data: {json.dumps(bFishFry)}, borderColor: '#7dd3fc', borderWidth: 1.5, tension: 0.3, pointRadius: 1 }},
+                    {{ label: 'Fish Adults', data: {json.dumps(bFishAdult)}, borderColor: '#0284c7', borderWidth: 2, tension: 0.3, pointRadius: 1 }},
+                    {{ label: 'Otters', data: {json.dumps(bOtters)}, borderColor: '#f59e0b', borderWidth: 2, tension: 0.3, pointRadius: 1 }},
+                    {{ label: 'Otter Satiety %', data: {json.dumps(bOtterSatPct)}, borderColor: '#fb7185', borderDash: [3,3], borderWidth: 1.5, tension: 0.3, pointRadius: 0 }}
+                ]
+            }}, options: opts
+        }});
+        new Chart(document.getElementById('foodweb_nursery_{eid}'), {{
+            type: 'line', data: {{
+                labels: L,
+                datasets: [
+                    {{ label: 'Beaver Spawned', data: {json.dumps(bSpawned)}, borderColor: '#34d399', borderWidth: 2, tension: 0.3, pointRadius: 1 }},
+                    {{ label: 'Control Spawned', data: {json.dumps(cSpawned)}, borderColor: '#64748b', borderDash: [4,4], borderWidth: 1.5, tension: 0.3, pointRadius: 0 }},
+                    {{ label: 'Beaver Washed Out', data: {json.dumps(bWashedOut)}, borderColor: '#f97316', borderWidth: 2, tension: 0.3, pointRadius: 1 }},
+                    {{ label: 'Control Washed Out', data: {json.dumps(cWashedOut)}, borderColor: '#ef4444', borderDash: [4,4], borderWidth: 1.5, tension: 0.3, pointRadius: 0 }}
+                ]
+            }}, options: opts
+        }});
+        mkLine('foodweb_maturity_{eid}', {json.dumps(bMaturity)}, {json.dumps(cMaturity)}, '#a78bfa', 'Maturity');'''
     
     return f'''
     <div class="experiment" id="exp-{eid}">

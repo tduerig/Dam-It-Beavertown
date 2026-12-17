@@ -8,7 +8,7 @@ import { useGameStore } from '../src/store';
 import { floraCache, FloraItem } from '../src/utils/floraCache';
 import { npcActions } from '../src/utils/npcActions';
 import { propagateForest } from '../src/utils/ecology';
-import { WildlifeEngine, WildlifeWorldQuery } from '../src/utils/wildlifeEngine';
+import { WildlifeEngine, WildlifeWorldQuery, WildlifeTelemetry } from '../src/utils/wildlifeEngine';
 import * as THREE from 'three';
 
 const TARGET_STEPS = 216000; // 60 mins * 60 FPS = 216000 ticks
@@ -34,15 +34,7 @@ export default function NpcSim() {
     lilies: number;
     cattails: number;
     trees: number;
-    fish: number;
-    frog: number;
-    turtle: number;
-    otter: number;
-    bear: number;
-    orca: number;
-    fishEaten: number;
-    otterHops: number;
-  };
+  } & WildlifeTelemetry;
   const timeseriesBeaver = useRef<SimPoint[]>([]);
   const timeseriesControl = useRef<SimPoint[]>([]);
 
@@ -119,6 +111,7 @@ export default function NpcSim() {
         const v = eng.getVelocity(x, z + originZ);
         return v.x * v.x + v.z * v.z;
       },
+      getFlowVelocity: (x: number, z: number) => eng.getVelocity(x, z + originZ),
       getAllFloraChunks: () => {
         const out: FloraItem[] = [];
         for (const chunk of floraCache.getAllChunks()) {
@@ -148,16 +141,7 @@ export default function NpcSim() {
     wControl.reset(133742);
     wildlifeControlRef.current = wControl;
 
-    const countWildlife = (we: WildlifeEngine) => ({
-      fish: we.fish.filter(e => e.active).length,
-      frog: we.frogs.filter(e => e.active).length,
-      turtle: we.turtles.filter(e => e.active).length,
-      otter: we.otters.filter(e => e.active).length,
-      bear: we.bears.filter(e => e.active).length,
-      orca: we.orcas.filter(e => e.active).length,
-      fishEaten: we.fishEatenCount,
-      otterHops: we.otterHopCount,
-    });
+    const countWildlife = (we: WildlifeEngine): WildlifeTelemetry => ({ ...we.getTelemetry() });
 
     let globalStep = 0;
     
@@ -459,6 +443,12 @@ export default function NpcSim() {
               </Text>
               <Text style={{ color: '#38bdf8', fontFamily: 'monospace', marginTop: 10 }}>
                  Wildlife (B/C): Fish {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].fish : 0}/{timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].fish : 0} | Frogs {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].frog : 0}/{timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].frog : 0} | Turtles {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].turtle : 0}/{timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].turtle : 0} | Otters {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].otter : 0}/{timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].otter : 0}
+              </Text>
+              <Text style={{ color: '#f472b6', fontFamily: 'monospace', marginTop: 5 }}>
+                 Nursery (B/C): Fry {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].fishFry : 0}/{timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].fishFry : 0} | Adults {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].fishAdult : 0}/{timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].fishAdult : 0} | Spawned {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].fishSpawned : 0}/{timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].fishSpawned : 0} | WashedOut {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].fishWashedOut : 0}/{timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].fishWashedOut : 0}
+              </Text>
+              <Text style={{ color: '#fbbf24', fontFamily: 'monospace', marginTop: 5 }}>
+                 Otter Satiety (B/C): {timeseriesBeaver.current.length > 0 ? Math.round(timeseriesBeaver.current[timeseriesBeaver.current.length - 1].avgOtterEnergy * 100) : 0}% / {timeseriesControl.current.length > 0 ? Math.round(timeseriesControl.current[timeseriesControl.current.length - 1].avgOtterEnergy * 100) : 0}% | Maturity: {timeseriesBeaver.current.length > 0 ? timeseriesBeaver.current[timeseriesBeaver.current.length - 1].wetlandMaturity : 0} / {timeseriesControl.current.length > 0 ? timeseriesControl.current[timeseriesControl.current.length - 1].wetlandMaturity : 0}
               </Text>
           </View>
       </View>

@@ -1,8 +1,10 @@
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import { useEffect, useState } from 'react';
 import { useGameStore } from '../store';
 
 export function ElevationGauge() {
+  const { height: winHeight } = useWindowDimensions();
+  const isCompactLandscape = winHeight < 500;
   const [elevationPercent, setElevationPercent] = useState(50);
   
   useEffect(() => {
@@ -16,7 +18,13 @@ export function ElevationGauge() {
   }, []);
 
   return (
-    <View style={styles.container} pointerEvents="none">
+    <View
+      style={[
+        styles.container,
+        isCompactLandscape && { top: 54, left: 118, width: 38, height: 120 },
+      ]}
+      pointerEvents="none"
+    >
       <View style={styles.header}>
         <Text style={styles.headerText}>ALT</Text>
       </View>
