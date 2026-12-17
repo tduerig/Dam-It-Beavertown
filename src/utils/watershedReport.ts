@@ -44,6 +44,14 @@ export interface FlyoverSegment {
   accentColor: string;
 }
 
+export interface BehaviorFinding {
+  zone: string;
+  species: string;
+  behavior: string;
+  beaverImpact: string;
+  accent: string;
+}
+
 export interface WatershedReport {
   grade: WatershedGrade;
   score: number;
@@ -59,6 +67,7 @@ export interface WatershedReport {
     subtext: string;
     accent: string;
   }>;
+  behaviorFindings: BehaviorFinding[];
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -91,6 +100,24 @@ export function buildWatershedReport(input: WatershedReportInput): WatershedRepo
   const estuaryX = getRiverCenter(estuaryZ);
   const estuaryY = Math.max(-15, getTerrainHeight(estuaryX, estuaryZ));
 
+  // Safe defaults for new telemetry fields so legacy test fixtures remain compatible
+  const goat = wildlife.goat ?? 0;
+  const dipper = wildlife.dipper ?? 0;
+  const salmon = wildlife.salmon ?? 0;
+  const heron = wildlife.heron ?? 0;
+  const duck = wildlife.duck ?? 0;
+  const eagle = wildlife.eagle ?? 0;
+  const woodpecker = wildlife.woodpecker ?? 0;
+  const insect = wildlife.insect ?? 0;
+  const salmonDamLeaps = wildlife.salmonDamLeaps ?? 0;
+  const salmonBlocked = wildlife.salmonBlocked ?? 0;
+  const bearSalmonCaught = wildlife.bearSalmonCaught ?? 0;
+  const heronStrikes = wildlife.heronStrikes ?? 0;
+  const eagleStoops = wildlife.eagleStoops ?? 0;
+  const frogInsectSnaps = wildlife.frogInsectSnaps ?? 0;
+  const otterSlides = wildlife.otterSlides ?? 0;
+  const waterClarity = wildlife.waterClarity ?? Math.round(clamp(40 + wildlife.wetlandMaturity * 0.5, 0, 100));
+
   // Detect over-damming collapse: heavy building choked downstream flow
   const heavyBuilding = stats.mudPatted >= 30 || stats.treesDowned >= 6;
   const isOverDammed =
@@ -104,13 +131,17 @@ export function buildWatershedReport(input: WatershedReportInput): WatershedRepo
   const waterScore = clamp(waterCoverage * 0.45 + peakWaterCoverage * 0.25, 0, 25);
   const buildScore = clamp(stats.treesDowned * 1.4 + stats.mudPatted * 0.35 + stats.sticksPlaced * 0.8, 0, 20);
   const nurseryScore = clamp(
-    wildlife.fish * 0.45 + wildlife.fishSpawned * 0.35 - wildlife.fishWashedOut * 0.25,
+    wildlife.fish * 0.4 + wildlife.fishSpawned * 0.3 + salmonDamLeaps * 0.8 - wildlife.fishWashedOut * 0.25 - salmonBlocked * 0.4,
     0,
     20
   );
-  const pondLifeScore = clamp(wildlife.frog * 0.65 + wildlife.turtle * 1.1 + flora.lilies * 0.25, 0, 20);
+  const pondLifeScore = clamp(
+    wildlife.frog * 0.55 + wildlife.turtle * 1.0 + duck * 0.55 + heron * 1.1 + flora.lilies * 0.22 + flora.cattails * 0.15,
+    0,
+    20
+  );
   const predatorScore = clamp(
-    wildlife.otter * 1.2 + wildlife.avgOtterEnergy * 8 + wildlife.wetlandMaturity * 0.08,
+    wildlife.otter * 1.1 + wildlife.avgOtterEnergy * 7 + wildlife.wetlandMaturity * 0.08 + eagle * 0.8,
     0,
     15
   );
@@ -140,18 +171,22 @@ export function buildWatershedReport(input: WatershedReportInput): WatershedRepo
     title = 'APPRENTICE BUILDER';
   }
 
-  // Dynamic breaking headline reacting to live ecological outcomes
+  // Dynamic breaking headline reacting to live ecological & behavioral outcomes
   let breakingHeadline: string;
   if (isOverDammed) {
     breakingHeadline = `DROUGHT WARNING: UPSTREAM DAM WALL CHOKED LOWER VALLEY TO ${waterCoverage}% WATER`;
+  } else if (salmonBlocked >= 4 && salmonDamLeaps === 0) {
+    breakingHeadline = `SALMON TRAFFIC JAM: ${salmonBlocked} MIGRANTS POOLING BELOW SOLID DAM — ADD A SPILLWAY NOTCH!`;
+  } else if (salmonDamLeaps >= 3) {
+    breakingHeadline = `SALMON HIGHWAY OPEN: ${salmonDamLeaps} DAM LEAPS RECORDED AS ${plural(wildlife.bear, 'ALPINE BEAR')} FEAST UPSTREAM`;
   } else if (wildlife.fishWashedOut === 0 && wildlife.fish >= 20 && wildlife.turtle >= 4) {
-    breakingHeadline = `ZERO FISH WASHOUT RECORDED AS ${plural(wildlife.turtle, 'TURTLE')} & ${plural(wildlife.otter, 'OTTER')} THRIVE IN BEAVER WETLANDS`;
-  } else if (wildlife.otter >= 6 && wildlife.avgOtterEnergy >= 0.65) {
-    breakingHeadline = `OTTER BOOM: ${plural(wildlife.otter, 'WELL-FED OTTER', 'WELL-FED OTTERS')} FROLIC ACROSS IMPOUNDED VALLEY PONDS`;
+    breakingHeadline = `ZERO FISH WASHOUT RECORDED AS ${plural(wildlife.turtle, 'TURTLE')}, ${plural(duck, 'DUCK')} & ${plural(wildlife.otter, 'OTTER')} THRIVE`;
+  } else if (wildlife.otter >= 5 && wildlife.avgOtterEnergy >= 0.65) {
+    breakingHeadline = `OTTER BOOM: ${plural(wildlife.otter, 'WELL-FED OTTER', 'WELL-FED OTTERS')} LOG ${wildlife.otterHops} HOPS & ${otterSlides} MUD SLIDES`;
   } else if (stats.treesDowned >= 8 || stats.mudPatted >= 25) {
     breakingHeadline = `BEAVER ENGINEERING TRANSFORMS VALLEY WITH ${plural(stats.treesDowned, 'TREE')} FELLED & ${peakWaterCoverage}% PEAK WATER`;
   } else {
-    breakingHeadline = `LIVE WATERSHED SURVEY: ${wildlife.fish} FISH, ${plural(wildlife.frog, 'FROG')} & ${plural(wildlife.bear, 'ALPINE BEAR')} TRACKED`;
+    breakingHeadline = `LIVE WATERSHED SURVEY: ${wildlife.fish + salmon} FISH/SALMON, ${plural(wildlife.frog, 'FROG')} & ${plural(wildlife.bear, 'ALPINE BEAR')} TRACKED`;
   }
 
   const otterSatPct = Math.round(wildlife.avgOtterEnergy * 100);
@@ -167,17 +202,19 @@ export function buildWatershedReport(input: WatershedReportInput): WatershedRepo
       focusPos: [alpineX, alpineY + 2.5, alpineZ],
       cameraOffset: [16, 15, 22],
       orbitRadius: 24,
-      headline: `${plural(wildlife.bear, 'GRIZZLY BEAR')} PATROL SNOWMELT RIFFLES`,
-      correspondentLine: `We're live above the upper headwaters on Day ${dayCount}: ${pluralLower(wildlife.bear, 'alpine bear')} patrolling the banks as cold snowmelt feeds the valley below.`,
-      metricLabel: 'ALPINE BEARS',
-      metricValue: `${wildlife.bear} ACTIVE`,
+      headline: bearSalmonCaught > 0
+        ? `GRIZZLY FEAST: ${bearSalmonCaught} MIGRATING SALMON CAUGHT AT HEADWATER RIFFLES`
+        : `${plural(wildlife.bear, 'BEAR')}, ${plural(goat, 'MOUNTAIN GOAT')} & ${plural(dipper, 'DIPPER')} ON THE PEAKS`,
+      correspondentLine: `Live above the alpine headwaters on Day ${dayCount}: ${pluralLower(wildlife.bear, 'grizzly bear')} work the riffles (${bearSalmonCaught} salmon caught) while ${pluralLower(goat, 'mountain goat')} traverse the ridges and ${pluralLower(dipper, 'dipper')} dive into whitewater.`,
+      metricLabel: 'ALPINE WILDLIFE',
+      metricValue: `${wildlife.bear} 🐻  ${goat} 🐐  ${dipper} 🐦`,
       accentColor: '#f59e0b',
     },
     {
       id: 'spillway',
       shortLabel: '2. SPILLWAY',
       chopperTag: 'CHOPPER 1 • BEAVER SPILLWAY',
-      biomeBadge: 'BEAVER DAM & SPILLWAY',
+      biomeBadge: 'BEAVER DAM & SALMON HIGHWAY',
       startSec: 5.5,
       endSec: 11.5,
       focusPos: [damX, damY + 1.5, damZ],
@@ -185,30 +222,32 @@ export function buildWatershedReport(input: WatershedReportInput): WatershedRepo
       orbitRadius: 20,
       headline: isOverDammed
         ? 'SPILLWAY BLOCKED — DOWNSTREAM FLOW CRITICALLY LOW'
-        : wildlife.fishWashedOut === 0
-          ? 'CALM IMPOUNDMENT SHIELDS SCHOOLING FISH FROM WASHOUT'
-          : `SPILLWAY HOLDING ${waterCoverage}% VALLEY WATER COVERAGE`,
+        : salmonDamLeaps > 0
+          ? `${salmonDamLeaps} SALMON LEAP OVER BEAVER SPILLWAY TOWARD HEADWATERS`
+          : wildlife.fishWashedOut === 0
+            ? 'CALM IMPOUNDMENT SHIELDS SCHOOLING FISH FROM WASHOUT'
+            : `SPILLWAY HOLDING ${waterCoverage}% VALLEY WATER COVERAGE`,
       correspondentLine: isOverDammed
-        ? `Heavy fortification (${stats.mudPatted} mud, ${stats.treesDowned} trees) sealed the channel tight — leaving a spillway notch will restore downstream ponds.`
-        : `${stats.treesDowned} trees felled and ${stats.mudPatted} mud tracks packed! ${wildlife.fish} fish are holding station against the current with ${wildlife.fishWashedOut} washed out.`,
-      metricLabel: 'WASHOUT SHIELD',
-      metricValue: wildlife.fishWashedOut === 0 ? '0 WASHED OUT' : `${wildlife.fishWashedOut} SWEPT`,
+        ? `Heavy fortification (${stats.mudPatted} mud, ${stats.treesDowned} trees) sealed the channel tight — leaving a spillway notch will restore downstream ponds and salmon passage.`
+        : `${stats.treesDowned} trees felled & ${stats.mudPatted} mud packed! ${salmon} migrating salmon logged ${salmonDamLeaps} dam leaps (${salmonBlocked} waiting in holding pools), while ${wildlife.fishWashedOut} minnows washed out.`,
+      metricLabel: 'SALMON PASSAGE',
+      metricValue: salmonDamLeaps > 0 ? `${salmonDamLeaps} LEAPS` : (salmonBlocked > 0 ? `${salmonBlocked} POOLED` : '0 WASHED OUT'),
       accentColor: isOverDammed ? '#ef4444' : '#10b981',
     },
     {
       id: 'nursery',
       shortLabel: '3. NURSERY',
-      chopperTag: 'CHOPPER 1 • LILYPAD NURSERY',
-      biomeBadge: 'LILYPAD NURSERY & OTTER COVE',
+      chopperTag: 'CHOPPER 1 • LILYPAD & CATTAIL WETLAND',
+      biomeBadge: 'WETLAND NURSERY & OTTER COVE',
       startSec: 11.5,
       endSec: 17.0,
       focusPos: [pondX, pondY + 1.2, pondZ],
       cameraOffset: [-14, 9, 16],
       orbitRadius: 18,
-      headline: `${wildlife.fishFry} FRY, ${plural(wildlife.frog, 'FROG')} & ${plural(wildlife.turtle, 'TURTLE')} IN CALM WATERS`,
-      correspondentLine: `Skimming over ${pluralLower(flora.lilies, 'lilypad')}: ${pluralLower(wildlife.fishAdult, 'adult fish', 'adult fish')} spawned ${wildlife.fishSpawned} fry, while ${pluralLower(wildlife.otter, 'river otter')} (${otterSatPct}% satiety) logged ${pluralLower(wildlife.otterHops, 'playful hop')}.`,
-      metricLabel: 'WETLAND MATURITY',
-      metricValue: `${wildlife.wetlandMaturity} / 100`,
+      headline: `${plural(heron, 'HERON')}, ${plural(duck, 'DUCK')}, ${plural(wildlife.frog, 'FROG')} & ${plural(wildlife.otter, 'OTTER')} THRIVE`,
+      correspondentLine: `Over ${pluralLower(flora.lilies, 'lilypad')} & ${pluralLower(flora.cattails, 'cattail')}: ${pluralLower(heron, 'blue heron')} logged ${heronStrikes} marsh strikes, ${pluralLower(duck, 'mallard')} dabble beside ${wildlife.turtle} turtles, ${eagle} bald eagles circle above (${eagleStoops} stoops), and ${insect} dragonflies/fireflies dance over ${waterClarity}%-clear water.`,
+      metricLabel: 'CLARITY / MATURITY',
+      metricValue: `${waterClarity}% / ${wildlife.wetlandMaturity}`,
       accentColor: '#38bdf8',
     },
     {
@@ -222,59 +261,105 @@ export function buildWatershedReport(input: WatershedReportInput): WatershedRepo
       cameraOffset: [22, 16, 26],
       orbitRadius: 30,
       headline: `${plural(wildlife.orca, 'ORCA')}, ${plural(wildlife.seal, 'SEAL')} & ${plural(wildlife.gull, 'GULL')} AT THE COAST`,
-      correspondentLine: `From mountain snowmelt to the sea: ${pluralLower(wildlife.orca, 'orca')} cruise past the channel buoy while ${pluralLower(wildlife.seal, 'harbor seal')} bask on coastal spits and ${pluralLower(wildlife.gull, 'gull')} wheel overhead.`,
+      correspondentLine: `From mountain snowmelt to the sea: ${pluralLower(wildlife.orca, 'orca')} cruise past the channel buoy while ${pluralLower(wildlife.seal, 'harbor seal')} haul out on coastal spits and ${pluralLower(wildlife.gull, 'coastal gull')} wheel overhead.`,
       metricLabel: 'COASTAL WILDLIFE',
       metricValue: `${wildlife.orca} 🐋  ${wildlife.seal} 🦭  ${wildlife.gull} 🕊️`,
       accentColor: '#a78bfa',
     },
   ];
 
+  // Deep Animal Behavior & Keystone Beaver Impact Analysis
+  const behaviorFindings: BehaviorFinding[] = [
+    {
+      zone: 'SPILLWAY & SALMON HIGHWAY',
+      species: `${salmon} Salmon • ${wildlife.fish} Minnows`,
+      behavior:
+        salmonDamLeaps > 0
+          ? `${salmonDamLeaps} upstream dam leaps cleared the spillway; ${wildlife.fishWashedOut} minnows washed out.`
+          : salmonBlocked > 0
+            ? `${salmonBlocked} salmon circling in holding pools below a solid wall — notch a spillway to let them leap upstream.`
+            : `${wildlife.fish} minnows holding station (${wildlife.fishFry} fry / ${wildlife.fishAdult} adults, ${wildlife.fishSpawned} spawned) with ${wildlife.fishWashedOut} washouts.`,
+      beaverImpact:
+        isOverDammed
+          ? 'Over-fortified wall restricts downstream flow; open a 2–3m spillway notch.'
+          : 'Impounded beaver pools act as a hydraulic sponge — preventing storm washout while terraced spillways keep migration open.',
+      accent: isOverDammed ? '#ef4444' : '#34d399',
+    },
+    {
+      zone: 'LILYPAD & CATTAIL WETLAND',
+      species: `${wildlife.frog} Frogs • ${wildlife.turtle} Turtles • ${heron} Herons • ${duck} Ducks`,
+      behavior:
+        `Herons logged ${heronStrikes} shallow-marsh strikes; frogs snapped ${frogInsectSnaps} dragonflies; ${duck} mallards & ducklings dabble in calm coves; ${insect} pond insects glow at dusk.`,
+      beaverImpact:
+        `Slowing flow below 1.5 m/s grew ${flora.lilies} lilies & ${flora.cattails} cattails, raising benthic water clarity to ${waterClarity}% and anchoring a multi-tier wetland food web.`,
+      accent: '#38bdf8',
+    },
+    {
+      zone: 'RIVER CHANNEL & CANOPY',
+      species: `${wildlife.otter} Otters • ${eagle} Eagles • ${woodpecker} Woodpeckers`,
+      behavior:
+        `Otter pod at ${otterSatPct}% satiety (${wildlife.fishEaten} fish, ${wildlife.frogsEaten} frogs eaten, ${wildlife.otterHops} river hops, ${otterSlides} mud slides); eagles executed ${eagleStoops} surface stoops.`,
+      beaverImpact:
+        'Calmer, deeper beaver reaches boost prey density for otters and eagles while flooded bank trees create drumming snags for woodpeckers.',
+      accent: '#fbbf24',
+    },
+    {
+      zone: 'ALPINE PEAK TO OCEAN SEA',
+      species: `${wildlife.bear} Bears • ${goat} Goats • ${dipper} Dippers • ${wildlife.orca} Orcas • ${wildlife.seal} Seals`,
+      behavior:
+        `Alpine bears caught ${bearSalmonCaught} upstream salmon at headwater riffles; ${goat} goats patrol ridges; ${wildlife.orca} orcas & ${wildlife.seal} seals patrol the estuary mouth.`,
+      beaverImpact:
+        'Steady beaver-buffered baseflow links the entire watershed — exporting nutrients to the estuary while keeping the upstream corridor open for bears.',
+      accent: '#a78bfa',
+    },
+  ];
+
   const tickerItems = [
     `BREAKING • ${breakingHeadline}`,
-    `WATERSHED GRADE: ${grade} (${title}) • SCORE ${score}/100`,
+    `WATERSHED GRADE: ${grade} (${title}) • SCORE ${score}/100 • WATER CLARITY ${waterClarity}%`,
     `HYDROLOGY • CURRENT WATER ${waterCoverage}% (PEAK ${peakWaterCoverage}%) • DAY ${dayCount}`,
-    `BEAVER WORKS • ${stats.treesDowned} TREES FELLED • ${stats.mudPatted} MUD PACKED • ${stats.sticksPlaced} STICKS WOVEN`,
+    `SALMON RUN • ${salmon} MIGRANTS • ${salmonDamLeaps} SPILLWAY LEAPS • ${salmonBlocked} POOLED • ${bearSalmonCaught} BEAR CATCHES`,
     `FISH NURSERY • ${wildlife.fish} LIVE (${wildlife.fishFry} FRY / ${wildlife.fishAdult} ADULTS) • ${wildlife.fishSpawned} SPAWNED • ${wildlife.fishWashedOut} WASHED OUT`,
-    `POND LIFE • ${flora.lilies} LILYPADS • ${wildlife.frog} FROGS • ${wildlife.turtle} TURTLES • ${flora.cattails} CATTAILS`,
-    `OTTER WATCH • ${wildlife.otter} OTTERS • ${otterSatPct}% SATIETY • ${wildlife.fishEaten} FISH EATEN • ${wildlife.otterHops} RIVER HOPS`,
-    `ALPINE TO OCEAN • ${wildlife.bear} MOUNTAIN BEARS • ${wildlife.orca} ORCAS • ${wildlife.seal} HARBOR SEALS • ${wildlife.gull} COASTAL GULLS`,
+    `WETLAND LIFE • ${heron} HERONS (${heronStrikes} STRIKES) • ${duck} DUCKS • ${wildlife.frog} FROGS (${frogInsectSnaps} SNAPS) • ${wildlife.turtle} TURTLES • ${insect} DRAGONFLIES/FIREFLIES`,
+    `OTTER & RAPTOR WATCH • ${wildlife.otter} OTTERS (${otterSatPct}% SATIETY, ${wildlife.otterHops} HOPS, ${otterSlides} MUD SLIDES) • ${eagle} EAGLES (${eagleStoops} STOOPS) • ${woodpecker} WOODPECKERS`,
+    `ALPINE TO OCEAN • ${wildlife.bear} BEARS • ${goat} GOATS • ${dipper} DIPPERS • ${wildlife.orca} ORCAS • ${wildlife.seal} SEALS • ${wildlife.gull} GULLS`,
   ];
 
   const summaryCards = [
     {
-      label: 'Water Retention',
+      label: 'Water & Clarity',
       value: `${waterCoverage}%`,
-      subtext: `Peak ${peakWaterCoverage}% • ${stats.mudPatted} mud`,
+      subtext: `Clarity ${waterClarity}% • Peak ${peakWaterCoverage}%`,
       accent: '#38bdf8',
     },
     {
-      label: 'Fish Nursery',
-      value: `${wildlife.fish}`,
-      subtext: `${wildlife.fishFry} fry • ${wildlife.fishAdult} adults • ${wildlife.fishSpawned} spawned`,
+      label: 'Salmon & Nursery',
+      value: `${wildlife.fish + salmon}`,
+      subtext: `${salmonDamLeaps} leaps • ${wildlife.fishFry} fry • ${wildlife.fishWashedOut} swept`,
       accent: '#22d3ee',
     },
     {
-      label: 'Washout Shield',
-      value: `${wildlife.fishWashedOut}`,
-      subtext: wildlife.fishWashedOut === 0 ? 'Perfect calm impoundment' : 'Fish swept downstream',
-      accent: wildlife.fishWashedOut === 0 ? '#34d399' : '#f97316',
-    },
-    {
-      label: 'Frogs & Turtles',
-      value: `${wildlife.frog} / ${wildlife.turtle}`,
-      subtext: `${flora.lilies} lilypads • ${flora.cattails} cattails`,
+      label: 'Wetland Web',
+      value: `${heron}H ${duck}D`,
+      subtext: `${wildlife.frog} frogs • ${wildlife.turtle} turtles • ${insect} bugs`,
       accent: '#4ade80',
     },
     {
       label: 'Otter Pack',
       value: `${wildlife.otter} (${otterSatPct}%)`,
-      subtext: `${wildlife.fishEaten} fish eaten • ${wildlife.otterHops} hops`,
+      subtext: `${wildlife.fishEaten} fish • ${wildlife.otterHops} hops • ${otterSlides} slides`,
       accent: '#fbbf24',
     },
     {
-      label: 'Alpine–Ocean',
-      value: `${wildlife.bear} 🐻  ${wildlife.orca} 🐋  ${wildlife.seal} 🦭  ${wildlife.gull} 🕊️`,
-      subtext: `Maturity ${wildlife.wetlandMaturity}/100 • Day ${dayCount}`,
+      label: 'Sky & Canopy',
+      value: `${eagle} 🦅 ${woodpecker} 🐦`,
+      subtext: `${eagleStoops} stoops • ${heronStrikes} heron strikes`,
+      accent: '#f97316',
+    },
+    {
+      label: 'Peak to Sea',
+      value: `${wildlife.bear}🐻 ${goat}🐐 ${wildlife.orca}🐋 ${wildlife.seal}🦭`,
+      subtext: `${bearSalmonCaught} bear catches • Maturity ${wildlife.wetlandMaturity}/100`,
       accent: '#a78bfa',
     },
   ];
@@ -289,5 +374,6 @@ export function buildWatershedReport(input: WatershedReportInput): WatershedRepo
     segments,
     tickerItems,
     summaryCards,
+    behaviorFindings,
   };
 }

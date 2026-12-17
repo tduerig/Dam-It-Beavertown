@@ -14,7 +14,23 @@ import type { QualityLevel } from './qualityTier';
  *   - turtle: Giant Sea Turtle & Desert Tortoise (`sea_turtle` / `desert_tortoise`)
  */
 
-export type WildlifeSpeciesId = 'bear' | 'orca' | 'fish' | 'frog' | 'turtle' | 'otter' | 'gull' | 'seal';
+export type WildlifeSpeciesId =
+  | 'bear'
+  | 'orca'
+  | 'fish'
+  | 'frog'
+  | 'turtle'
+  | 'otter'
+  | 'gull'
+  | 'seal'
+  | 'goat'
+  | 'dipper'
+  | 'salmon'
+  | 'heron'
+  | 'duck'
+  | 'eagle'
+  | 'woodpecker'
+  | 'insect';
 
 export interface SpeciesPalette {
   primary: string;
@@ -52,6 +68,14 @@ export const WILDLIFE_POOL_CAPS: Record<WildlifeSpeciesId, number> = {
   otter: 8,
   gull: 10,
   seal: 7,
+  goat: 5,
+  dipper: 4,
+  salmon: 18,
+  heron: 4,
+  duck: 10,
+  eagle: 3,
+  woodpecker: 4,
+  insect: 32,
 };
 
 /** Fish life-stage hydrodynamic & nursery parameters (0=fry, 1=juvenile, 2=adult) */
@@ -190,7 +214,7 @@ export const SPECIES_CONFIGS: Record<WildlifeSpeciesId, SpeciesBiomeConfig> = {
   },
   gull: {
     id: 'gull',
-    label: 'Coastal Gull',
+    label: 'Coastal Gull & Pelican',
     zone: 'deep_estuary',
     elevationBand: {
       minZ: 120,
@@ -223,6 +247,151 @@ export const SPECIES_CONFIGS: Record<WildlifeSpeciesId, SpeciesBiomeConfig> = {
       eye: '#0F172A',
     },
     caps: { low: 3, medium: 5, high: 7 },
+  },
+  goat: {
+    id: 'goat',
+    label: 'Alpine Mountain Goat',
+    zone: 'mountain_top',
+    elevationBand: {
+      minZ: -215,
+      maxZ: -60,
+      minTerrainY: 9,
+    },
+    baseSpeed: 3.2,
+    radius: 0.95,
+    palette: {
+      primary: '#F8FAFC',   // Shaggy snow-white mountain coat
+      secondary: '#E2E8F0', // Soft cream flank
+      accent: '#1E293B',    // Curved charcoal horns & hooves
+      eye: '#0F172A',
+    },
+    caps: { low: 2, medium: 4, high: 5 },
+  },
+  dipper: {
+    id: 'dipper',
+    label: 'American Dipper',
+    zone: 'mountain_top',
+    elevationBand: {
+      minZ: -195,
+      maxZ: -68,
+    },
+    baseSpeed: 4.8,
+    radius: 0.3,
+    palette: {
+      primary: '#475569',   // Slate-gray stream plumage
+      secondary: '#94A3B8', // Pale misty breast
+      accent: '#1E293B',    // Sharp dark beak & tail
+      eye: '#F8FAFC',
+    },
+    caps: { low: 2, medium: 3, high: 4 },
+  },
+  salmon: {
+    id: 'salmon',
+    label: 'Migrating Pacific Salmon',
+    zone: 'river_channel',
+    elevationBand: {
+      minZ: -135,
+      maxZ: 165,
+    },
+    baseSpeed: 4.4,
+    radius: 0.52,
+    palette: {
+      primary: '#F43F5E',   // Spawning crimson-coral flank
+      secondary: '#CBD5E1', // Silvery-steel belly
+      accent: '#166534',    // Olive-emerald spawning head & tail
+      eye: '#0F172A',
+    },
+    caps: { low: 6, medium: 12, high: 18 },
+  },
+  heron: {
+    id: 'heron',
+    label: 'Great Blue Heron',
+    zone: 'valley_pond',
+    elevationBand: {
+      minZ: -65,
+      maxZ: 130,
+    },
+    baseSpeed: 1.6,
+    radius: 0.85,
+    palette: {
+      primary: '#64748B',   // Slate-blue heron plumage
+      secondary: '#E2E8F0', // White crown & neck stripe
+      accent: '#F59E0B',    // Golden dagger bill & stilt legs
+      eye: '#FDE047',
+    },
+    caps: { low: 2, medium: 3, high: 4 },
+  },
+  duck: {
+    id: 'duck',
+    label: 'Mallard Duck Family',
+    zone: 'valley_pond',
+    elevationBand: {
+      minZ: -65,
+      maxZ: 130,
+    },
+    baseSpeed: 2.2,
+    radius: 0.48,
+    palette: {
+      primary: '#78350F',   // Warm mallard chestnut body
+      secondary: '#15803D', // Iridescent emerald head
+      accent: '#FACC15',    // Bright golden bill & duckling down
+      eye: '#0F172A',
+    },
+    caps: { low: 4, medium: 7, high: 10 },
+  },
+  eagle: {
+    id: 'eagle',
+    label: 'Bald Eagle',
+    zone: 'river_channel',
+    elevationBand: {
+      minZ: -95,
+      maxZ: 145,
+    },
+    baseSpeed: 10.5,
+    radius: 1.4,
+    palette: {
+      primary: '#3B2314',   // Deep chocolate-brown wings & body
+      secondary: '#F8FAFC', // Iconic snowy white head & tail
+      accent: '#F59E0B',    // Hooked golden beak & talons
+      eye: '#FDE047',
+    },
+    caps: { low: 1, medium: 2, high: 3 },
+  },
+  woodpecker: {
+    id: 'woodpecker',
+    label: 'Snag Woodpecker',
+    zone: 'valley_pond',
+    elevationBand: {
+      minZ: -80,
+      maxZ: 110,
+    },
+    baseSpeed: 6.0,
+    radius: 0.34,
+    palette: {
+      primary: '#1E293B',   // Crisp black back & wings
+      secondary: '#F8FAFC', // White cheek & wing bars
+      accent: '#DC2626',    // Bright crimson crest
+      eye: '#0F172A',
+    },
+    caps: { low: 2, medium: 3, high: 4 },
+  },
+  insect: {
+    id: 'insect',
+    label: 'Pond Dragonflies & Fireflies',
+    zone: 'valley_pond',
+    elevationBand: {
+      minZ: -70,
+      maxZ: 135,
+    },
+    baseSpeed: 3.4,
+    radius: 0.16,
+    palette: {
+      primary: '#38BDF8',   // Daytime iridescent dragonfly cyan
+      secondary: '#FDE047', // Dusk/night warm firefly glow gold
+      accent: '#A3E635',    // Firefly lime shimmer
+      eye: '#FFFFFF',
+    },
+    caps: { low: 12, medium: 22, high: 32 },
   },
 };
 

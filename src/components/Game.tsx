@@ -204,11 +204,23 @@ export function Game() {
         nextGameState = 'playing';
       }
 
-      if (settingsChanged || nextPlayerPos || nextGameState !== store.gameState || nextFlyoverSeg !== null) {
+      const todParam = params.get('tod');
+      let nextTod: number | null = null;
+      if (todParam === 'dawn') nextTod = 0.97;
+      else if (todParam === 'dusk') nextTod = 0.76;
+      else if (todParam === 'night') nextTod = 0.89;
+      else if (todParam === 'day') nextTod = 0.35;
+      else if (todParam !== null) {
+        const parsedTod = Number(todParam);
+        if (Number.isFinite(parsedTod)) nextTod = ((parsedTod % 1) + 1) % 1;
+      }
+
+      if (settingsChanged || nextPlayerPos || nextGameState !== store.gameState || nextFlyoverSeg !== null || nextTod !== null) {
         useGameStore.setState(s => ({
           ...(settingsChanged ? { settings: { ...s.settings, ...nextSettings } } : {}),
           ...(nextPlayerPos ? { playerPosition: nextPlayerPos } : {}),
           ...(nextGameState !== store.gameState ? { gameState: nextGameState } : {}),
+          ...(nextTod !== null ? { timeOfDay: nextTod } : {}),
           ...(nextFlyoverSeg !== null
             ? {
                 flyoverSegment: nextFlyoverSeg,

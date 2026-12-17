@@ -56,12 +56,12 @@ export function propagateForest(customEng?: any, customPos?: [number, number, nu
               triggered = true;
           }
       }
-      // Shallow calm water -> Cattails (capped at 10 per chunk)
-      // Cattails love the marshy edges — shallow flooded banks from beaver channels
-      // shallowBonus peaks at very shallow depth, fading toward 0.6
-      else if (isCalmWater && depth > 0.02 && depth < 0.6 && cattailCount < 10 && Math.random() < 0.18 * greenZoneFalloff * (0.5 + Math.max(0, 1 - depth / 0.6))) {
+      // Shallow calm water -> Cattails (capped at 12 per chunk)
+      // Cattails love the marshy edges — shallow flooded banks from beaver channels & pond fringes
+      // shallowBonus peaks in shallow-to-mid fringe depth, fading toward 0.9
+      else if (isCalmWater && depth > 0.02 && depth < 0.9 && cattailCount < 12 && Math.random() < 0.22 * greenZoneFalloff * (0.55 + Math.max(0, 1 - depth / 0.9))) {
           const pos: [number, number, number] = [rx, height + depth, rz];
-          if (!tooCloseToExisting(pos, 3)) {
+          if (!tooCloseToExisting(pos, 2.6)) {
               const id = `cattail_${Date.now()}_${i}`;
               floraCache.add(key, { id, position: pos, type: 'cattail' });
               triggered = true;

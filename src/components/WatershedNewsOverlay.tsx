@@ -289,6 +289,35 @@ export function WatershedNewsOverlay() {
                 ))}
               </View>
 
+              <View style={{ marginBottom: isShortLandscape ? 8 : 14, gap: 6 }}>
+                <Text style={{ color: '#94a3b8', fontSize: 10, fontWeight: '800', letterSpacing: 1 }}>
+                  BEAVER IMPACT ON ANIMAL BEHAVIOR (PEAK TO SEA)
+                </Text>
+                {report.behaviorFindings.map((bf) => (
+                  <View
+                    key={bf.zone}
+                    style={{
+                      backgroundColor: 'rgba(15, 23, 42, 0.72)',
+                      borderLeftWidth: 3,
+                      borderLeftColor: bf.accent,
+                      borderRadius: 6,
+                      paddingVertical: isShortLandscape ? 5 : 7,
+                      paddingHorizontal: 10,
+                    }}
+                  >
+                    <Text style={{ color: bf.accent, fontSize: 10, fontWeight: '800', letterSpacing: 0.6 }}>
+                      {bf.zone} · {bf.species}
+                    </Text>
+                    <Text style={{ color: '#e2e8f0', fontSize: isShortLandscape ? 10 : 11, marginTop: 2 }}>
+                      {bf.behavior}
+                    </Text>
+                    <Text style={{ color: '#94a3b8', fontSize: isShortLandscape ? 9 : 10, marginTop: 2, fontStyle: 'italic' }}>
+                      Beaver impact: {bf.beaverImpact}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+
               <View style={[styles.scorecardActions, isShortLandscape && { gap: 8 }]}>
                 <TouchableOpacity
                   onPress={() => {
