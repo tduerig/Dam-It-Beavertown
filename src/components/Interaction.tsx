@@ -10,8 +10,82 @@ import { soundEngine } from '../utils/SoundEngine';
 
 const INTERACTION_DISTANCE = 3;
 
+export const ACTION_DEBOUNCE_MS = 150;
+export const ACTION_HOLD_DELAY_MS = 280;
+export const ACTION_REPEAT_INTERVAL_MS = 200;
+
+export type ActionKey = 'action1' | 'action2' | 'action3';
+
+export interface ActionRepeatTracker {
+  lastFireTime: Record<ActionKey, number>;
+  holdStartTime: Record<ActionKey, number>;
+  prevPressed: Record<ActionKey, boolean>;
+}
+
+export function createActionRepeatTracker(): ActionRepeatTracker {
+  return {
+    lastFireTime: { action1: -Infinity, action2: -Infinity, action3: -Infinity },
+    holdStartTime: { action1: 0, action2: 0, action3: 0 },
+    prevPressed: { action1: false, action2: false, action3: false },
+  };
+}
+
+export interface FiredAction {
+  action: ActionKey;
+  code: 'KeyE' | 'KeyF' | 'KeyG';
+  isRepeat: boolean;
+}
+
+const ACTION_CODE_MAP: Record<ActionKey, 'KeyE' | 'KeyF' | 'KeyG'> = {
+  action1: 'KeyE',
+  action2: 'KeyF',
+  action3: 'KeyG',
+};
+
+/**
+ * Evaluates virtual action buttons for a single frame.
+ * - Fires immediately on rising edge (debounced by ACTION_DEBOUNCE_MS).
+ * - While held past ACTION_HOLD_DELAY_MS, repeats every ACTION_REPEAT_INTERVAL_MS.
+ * - Evaluates each button independently so concurrent presses never block one another.
+ */
+export function stepVirtualActionButtons(
+  buttons: Record<ActionKey, boolean>,
+  now: number,
+  tracker: ActionRepeatTracker
+): FiredAction[] {
+  const fired: FiredAction[] = [];
+
+  for (const action of ['action1', 'action2', 'action3'] as const) {
+    const pressed = buttons[action];
+    const wasPressed = tracker.prevPressed[action];
+
+    if (pressed && !wasPressed) {
+      tracker.holdStartTime[action] = now;
+      if (now - tracker.lastFireTime[action] > ACTION_DEBOUNCE_MS) {
+        fired.push({ action, code: ACTION_CODE_MAP[action], isRepeat: false });
+        tracker.lastFireTime[action] = now;
+      }
+    } else if (pressed && wasPressed) {
+      const heldDuration = now - tracker.holdStartTime[action];
+      if (
+        heldDuration >= ACTION_HOLD_DELAY_MS &&
+        now - tracker.lastFireTime[action] >= ACTION_REPEAT_INTERVAL_MS
+      ) {
+        fired.push({ action, code: ACTION_CODE_MAP[action], isRepeat: true });
+        tracker.lastFireTime[action] = now;
+      }
+    } else if (!pressed && wasPressed) {
+      tracker.holdStartTime[action] = 0;
+    }
+
+    tracker.prevPressed[action] = pressed;
+  }
+
+  return fired;
+}
+
 export function Interaction() {
-  const handleAction = useCallback((code: string) => {
+  const handleAction = useCallback((code: string, isRepeat = false) => {
     soundEngine.init();
     const state = useGameStore.getState();
     const playerVec = new THREE.Vector3(...state.playerPosition);
@@ -20,41 +94,47 @@ export function Interaction() {
       let collected = false;
       const chunkX = Math.floor(playerVec.x / CHUNK_SIZE);
       const chunkZ = Math.floor(playerVec.z / CHUNK_SIZE);
-      
-      const draggedLog = state.draggableLogs.find(l => l.isDragged);
-      if (draggedLog) {
-          state.toggleDragLog(draggedLog.id, false);
-          soundEngine.playFall();
-          
-          const checkPoints = [
-            [draggedLog.position[0], draggedLog.position[2]],
-            [draggedLog.position[0] + Math.sin(draggedLog.rotation[1]) * 4, draggedLog.position[2] + Math.cos(draggedLog.rotation[1]) * 4],
-            [draggedLog.position[0] - Math.sin(draggedLog.rotation[1]) * 4, draggedLog.position[2] - Math.cos(draggedLog.rotation[1]) * 4],
-          ];
-          let isMudded = false;
-          for (const [x, z] of checkPoints) {
-            const h = getTerrainHeight(x, z);
-            const baseH = getBaseTerrainHeight(x, z);
-            if (h - baseH > 0.1) {
-              isMudded = true;
-              break;
-            }
-          }
-          if (isMudded) {
-             state.setLogMudded(draggedLog.id, true);
-          }
-          collected = true;
+
+      // Only pick up or drop draggable logs on discrete presses so holding Hammer
+      // to chop trees or dig mud never accidentally drops a log you just grabbed.
+      if (isRepeat) {
+        if (state.draggableLogs.some(l => l.isDragged)) return;
       } else {
-        for (const log of state.draggableLogs) {
-          if (log.isMudded && !log.isDragged) continue; 
-          if (log.rotation[0] < Math.PI / 2 - 0.1) continue; // Cannot pick up logs that are still falling
-          
-          const logVec = new THREE.Vector3(...log.position);
-          if (playerVec.distanceTo(logVec) < INTERACTION_DISTANCE + 6) {
-             state.toggleDragLog(log.id, true);
-             soundEngine.playChop();
-             collected = true;
-             break;
+        const draggedLog = state.draggableLogs.find(l => l.isDragged);
+        if (draggedLog) {
+            state.toggleDragLog(draggedLog.id, false);
+            soundEngine.playFall();
+            
+            const checkPoints = [
+              [draggedLog.position[0], draggedLog.position[2]],
+              [draggedLog.position[0] + Math.sin(draggedLog.rotation[1]) * 4, draggedLog.position[2] + Math.cos(draggedLog.rotation[1]) * 4],
+              [draggedLog.position[0] - Math.sin(draggedLog.rotation[1]) * 4, draggedLog.position[2] - Math.cos(draggedLog.rotation[1]) * 4],
+            ];
+            let isMudded = false;
+            for (const [x, z] of checkPoints) {
+              const h = getTerrainHeight(x, z);
+              const baseH = getBaseTerrainHeight(x, z);
+              if (h - baseH > 0.1) {
+                isMudded = true;
+                break;
+              }
+            }
+            if (isMudded) {
+               state.setLogMudded(draggedLog.id, true);
+            }
+            collected = true;
+        } else {
+          for (const log of state.draggableLogs) {
+            if (log.isMudded && !log.isDragged) continue; 
+            if (log.rotation[0] < Math.PI / 2 - 0.1) continue; // Cannot pick up logs that are still falling
+            
+            const logVec = new THREE.Vector3(...log.position);
+            if (playerVec.distanceTo(logVec) < INTERACTION_DISTANCE + 6) {
+               state.toggleDragLog(log.id, true);
+               soundEngine.playChop();
+               collected = true;
+               break;
+            }
           }
         }
       }
@@ -236,7 +316,7 @@ export function Interaction() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      handleAction(e.code);
+      handleAction(e.code, e.repeat);
     };
 
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -245,35 +325,15 @@ export function Interaction() {
     }
   }, [handleAction]);
 
-  const lastPressTimes = useRef({ action1: 0, action2: 0, action3: 0 });
-  const prevButtonsFrame = useRef({ jump: false, crouch: false, action1: false, action2: false, action3: false });
+  const actionRepeatTracker = useRef<ActionRepeatTracker>(createActionRepeatTracker());
 
   useFrame(() => {
     const now = performance.now();
     const state = useGameStore.getState().virtualButtons;
-
-    const justPressed1 = state.action1 && !prevButtonsFrame.current.action1;
-    const justPressed2 = state.action2 && !prevButtonsFrame.current.action2;
-    const justPressed3 = state.action3 && !prevButtonsFrame.current.action3;
-
-    // Strict Discrete Single-Tap Logic: Fires only once per physical rising edge.
-    // 150ms hardware jitter debounce ensures double-firing never occurs from touch bouncing.
-    if (justPressed1 && now - lastPressTimes.current.action1 > 150) {
-      handleAction('KeyE');
-      lastPressTimes.current.action1 = now;
-    } else if (justPressed2 && now - lastPressTimes.current.action2 > 150) {
-      handleAction('KeyF');
-      lastPressTimes.current.action2 = now;
-    } else if (justPressed3 && now - lastPressTimes.current.action3 > 150) {
-      handleAction('KeyG');
-      lastPressTimes.current.action3 = now;
+    const fired = stepVirtualActionButtons(state, now, actionRepeatTracker.current);
+    for (let i = 0; i < fired.length; i++) {
+      handleAction(fired[i].code, fired[i].isRepeat);
     }
-
-    prevButtonsFrame.current.jump = state.jump;
-    prevButtonsFrame.current.crouch = state.crouch;
-    prevButtonsFrame.current.action1 = state.action1;
-    prevButtonsFrame.current.action2 = state.action2;
-    prevButtonsFrame.current.action3 = state.action3;
   });
 
   return null;

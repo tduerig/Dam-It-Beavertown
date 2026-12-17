@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { View, Text, StyleSheet, Platform, Pressable, ScrollView, useWindowDimensions, Animated } from 'react-native';
 import { useGameStore } from '../store';
 import { Hammer, Droplets, TreePine, Download, Upload, CloudRain, ArrowUp, ArrowDown, Settings, Save, FolderOpen, Leaf, Bot } from 'lucide-react-native';
@@ -6,29 +6,150 @@ import { getTerrainHeight, getRiverCenter, RIVER_WIDTH } from '../utils/terrain'
 import { QualityLevel } from '../utils/qualityTier';
 import { Minimap, MinimapLegend } from './Minimap';
 import { ElevationGauge } from './ElevationGauge';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector, GestureType } from 'react-native-gesture-handler';
 import { SaveLoadModal } from './SaveLoadModal';
 
-const ActionButton = ({ icon: Icon, actionName }: { icon: any, actionName: 'jump' | 'crouch' | 'action1' | 'action2' | 'action3' }) => {
+type ActionButtonName = 'jump' | 'crouch' | 'action1' | 'action2' | 'action3';
+
+const ActionButton = React.memo(({
+  icon: Icon,
+  actionName,
+  gestureRef,
+  simultaneousRefs,
+}: {
+  icon: any;
+  actionName: ActionButtonName;
+  gestureRef?: React.MutableRefObject<GestureType | undefined>;
+  simultaneousRefs?: React.MutableRefObject<GestureType | undefined>[];
+}) => {
   const setVirtualButton = useGameStore((state) => state.setVirtualButton);
-  const [pressed, setPressed] = useState(false);
+  const pressedOpacity = useRef(new Animated.Value(0)).current;
+
+  const gesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .runOnJS(true)
+      .minDistance(0)
+      .shouldCancelWhenOutside(false)
+      .onBegin(() => {
+        pressedOpacity.setValue(1);
+        setVirtualButton(actionName, true);
+      })
+      .onFinalize(() => {
+        pressedOpacity.setValue(0);
+        setVirtualButton(actionName, false);
+      });
+
+    if (gestureRef) {
+      pan.withRef(gestureRef);
+    }
+    if (simultaneousRefs && simultaneousRefs.length > 0) {
+      const externalRefs = gestureRef
+        ? simultaneousRefs.filter((r) => r !== gestureRef)
+        : simultaneousRefs;
+      pan.simultaneousWithExternalGesture(...externalRefs);
+    }
+    return pan;
+  }, [actionName, setVirtualButton, pressedOpacity, gestureRef, simultaneousRefs]);
 
   return (
-    <Pressable
-      onPressIn={() => {
-        setVirtualButton(actionName, true);
-        setPressed(true);
-      }}
-      onPressOut={() => {
-        setVirtualButton(actionName, false);
-        setPressed(false);
-      }}
-      style={[styles.actionButton, pressed && styles.actionButtonPressed]}
-    >
-      <Icon color="#fff" size={24} />
-    </Pressable>
+    <GestureDetector gesture={gesture}>
+      <View style={styles.actionButton} pointerEvents="auto">
+        <Animated.View
+          style={[StyleSheet.absoluteFill, styles.actionButtonPressedOverlay, { opacity: pressedOpacity }]}
+          pointerEvents="none"
+        />
+        <Icon color="#fff" size={24} />
+      </View>
+    </GestureDetector>
   );
-};
+});
+
+const MobileGestureOverlay = React.memo(({
+  doubleTapJump,
+  leftPan,
+  rightPan,
+  leftStickX,
+  leftStickY,
+  leftStickOpacity,
+  rightStickX,
+  rightStickY,
+  rightStickOpacity,
+}: {
+  doubleTapJump: GestureType;
+  leftPan: GestureType;
+  rightPan: GestureType;
+  leftStickX: Animated.Value;
+  leftStickY: Animated.Value;
+  leftStickOpacity: Animated.Value;
+  rightStickX: Animated.Value;
+  rightStickY: Animated.Value;
+  rightStickOpacity: Animated.Value;
+}) => (
+  <View style={styles.gestureOverlay} pointerEvents="box-none">
+    <GestureDetector gesture={doubleTapJump}>
+      <View style={StyleSheet.absoluteFill} pointerEvents="auto" />
+    </GestureDetector>
+
+    {/* Static Left Joystick */}
+    <GestureDetector gesture={leftPan}>
+      <View style={[styles.joystickBase, styles.joystickLeft]} pointerEvents="auto">
+        <Animated.View
+          style={[
+            styles.joystickNub,
+            { transform: [{ translateX: leftStickX }, { translateY: leftStickY }], opacity: leftStickOpacity },
+          ]}
+          pointerEvents="none"
+        />
+      </View>
+    </GestureDetector>
+
+    {/* Static Right Joystick */}
+    <GestureDetector gesture={rightPan}>
+      <View style={[styles.joystickBase, styles.joystickRight]} pointerEvents="auto">
+        <Animated.View
+          style={[
+            styles.joystickNub,
+            { transform: [{ translateX: rightStickX }, { translateY: rightStickY }], opacity: rightStickOpacity },
+          ]}
+          pointerEvents="none"
+        />
+      </View>
+    </GestureDetector>
+  </View>
+));
+
+const MobileActionsOverlay = React.memo(({
+  jumpBtnRef,
+  crouchBtnRef,
+  action1BtnRef,
+  action2BtnRef,
+  action3BtnRef,
+  allMobileGestureRefs,
+}: {
+  jumpBtnRef: React.MutableRefObject<GestureType | undefined>;
+  crouchBtnRef: React.MutableRefObject<GestureType | undefined>;
+  action1BtnRef: React.MutableRefObject<GestureType | undefined>;
+  action2BtnRef: React.MutableRefObject<GestureType | undefined>;
+  action3BtnRef: React.MutableRefObject<GestureType | undefined>;
+  allMobileGestureRefs: React.MutableRefObject<GestureType | undefined>[];
+}) => (
+  <View style={styles.mobileActionsRight} pointerEvents="box-none">
+    <View style={styles.actionRow}>
+      {/* Jump */}
+      <ActionButton icon={ArrowUp} actionName="jump" gestureRef={jumpBtnRef} simultaneousRefs={allMobileGestureRefs} />
+      {/* Crouch/Dive */}
+      <ActionButton icon={ArrowDown} actionName="crouch" gestureRef={crouchBtnRef} simultaneousRefs={allMobileGestureRefs} />
+    </View>
+    <View style={styles.actionRow}>
+      {/* Action 1 */}
+      <ActionButton icon={Hammer} actionName="action1" gestureRef={action1BtnRef} simultaneousRefs={allMobileGestureRefs} />
+      {/* Action 2 */}
+      <ActionButton icon={TreePine} actionName="action2" gestureRef={action2BtnRef} simultaneousRefs={allMobileGestureRefs} />
+      {/* Action 3 */}
+      <ActionButton icon={Droplets} actionName="action3" gestureRef={action3BtnRef} simultaneousRefs={allMobileGestureRefs} />
+    </View>
+  </View>
+));
 
 export function UI() {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -110,80 +231,144 @@ export function UI() {
     }
   }, []);
 
+  const leftPanRef = useRef<GestureType | undefined>(undefined);
+  const rightPanRef = useRef<GestureType | undefined>(undefined);
+  const doubleTapRef = useRef<GestureType | undefined>(undefined);
+  const jumpBtnRef = useRef<GestureType | undefined>(undefined);
+  const crouchBtnRef = useRef<GestureType | undefined>(undefined);
+  const action1BtnRef = useRef<GestureType | undefined>(undefined);
+  const action2BtnRef = useRef<GestureType | undefined>(undefined);
+  const action3BtnRef = useRef<GestureType | undefined>(undefined);
+
+  const allMobileGestureRefs = useMemo(
+    () => [
+      leftPanRef,
+      rightPanRef,
+      doubleTapRef,
+      jumpBtnRef,
+      crouchBtnRef,
+      action1BtnRef,
+      action2BtnRef,
+      action3BtnRef,
+    ],
+    []
+  );
+
   const leftStickX = useRef(new Animated.Value(0)).current;
   const leftStickY = useRef(new Animated.Value(0)).current;
-  const [leftStickActive, setLeftStickActive] = useState(false);
+  const leftStickOpacity = useRef(new Animated.Value(0.4)).current;
 
   const rightStickX = useRef(new Animated.Value(0)).current;
   const rightStickY = useRef(new Animated.Value(0)).current;
-  const [rightStickActive, setRightStickActive] = useState(false);
+  const rightStickOpacity = useRef(new Animated.Value(0.4)).current;
+
+  const doubleTapTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (doubleTapTimeoutRef.current) {
+        clearTimeout(doubleTapTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Left side screen pan for Movement
-  const leftPan = Gesture.Pan()
-    .hitSlop({ top: 20, bottom: 20, left: 20, right: 20 })
-    .runOnJS(true)
-    .onBegin(() => {
-      setLeftStickActive(true);
-    })
-    .onUpdate((e) => {
-      // Normalize to roughly -1 to 1 based on a 100px radius
-      const maxDist = 100;
-      let dx = e.translationX;
-      let dy = e.translationY;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist > maxDist) {
-        dx = (dx / dist) * maxDist;
-        dy = (dy / dist) * maxDist;
-      }
-      leftStickX.setValue(dx);
-      leftStickY.setValue(dy);
-      setVirtualJoystick(dx / maxDist, dy / maxDist);
-    })
-    .onFinalize(() => {
-      leftStickX.setValue(0);
-      leftStickY.setValue(0);
-      setLeftStickActive(false);
-      setVirtualJoystick(0, 0);
-    });
+  const leftPan = useMemo(
+    () =>
+      Gesture.Pan()
+        .withRef(leftPanRef)
+        .simultaneousWithExternalGesture(
+          ...allMobileGestureRefs.filter((r) => r !== leftPanRef)
+        )
+        .hitSlop({ top: 20, bottom: 20, left: 20, right: 20 })
+        .minDistance(0)
+        .shouldCancelWhenOutside(false)
+        .runOnJS(true)
+        .onBegin(() => {
+          leftStickOpacity.setValue(0.9);
+        })
+        .onUpdate((e) => {
+          // Normalize to roughly -1 to 1 based on a 100px radius
+          const maxDist = 100;
+          let dx = e.translationX;
+          let dy = e.translationY;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist > maxDist) {
+            dx = (dx / dist) * maxDist;
+            dy = (dy / dist) * maxDist;
+          }
+          leftStickX.setValue(dx);
+          leftStickY.setValue(dy);
+          setVirtualJoystick(dx / maxDist, dy / maxDist);
+        })
+        .onFinalize(() => {
+          leftStickX.setValue(0);
+          leftStickY.setValue(0);
+          leftStickOpacity.setValue(0.4);
+          setVirtualJoystick(0, 0);
+        }),
+    [allMobileGestureRefs, leftStickOpacity, leftStickX, leftStickY, setVirtualJoystick]
+  );
 
   // Right side screen pan for Camera
-  const rightPan = Gesture.Pan()
-    .hitSlop({ top: 20, bottom: 20, left: 20, right: 20 })
-    .runOnJS(true)
-    .onBegin(() => {
-      setRightStickActive(true);
-    })
-    .onUpdate((e) => {
-      const maxDist = 100;
-      let dx = e.translationX;
-      let dy = e.translationY;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist > maxDist) {
-        dx = (dx / dist) * maxDist;
-        dy = (dy / dist) * maxDist;
-      }
-      rightStickX.setValue(dx);
-      rightStickY.setValue(dy);
-      setVirtualCamera(dx / maxDist, dy / maxDist);
-    })
-    .onFinalize(() => {
-      rightStickX.setValue(0);
-      rightStickY.setValue(0);
-      setRightStickActive(false);
-      setVirtualCamera(0, 0);
-    });
+  const rightPan = useMemo(
+    () =>
+      Gesture.Pan()
+        .withRef(rightPanRef)
+        .simultaneousWithExternalGesture(
+          ...allMobileGestureRefs.filter((r) => r !== rightPanRef)
+        )
+        .hitSlop({ top: 20, bottom: 20, left: 20, right: 20 })
+        .minDistance(0)
+        .shouldCancelWhenOutside(false)
+        .runOnJS(true)
+        .onBegin(() => {
+          rightStickOpacity.setValue(0.9);
+        })
+        .onUpdate((e) => {
+          const maxDist = 100;
+          let dx = e.translationX;
+          let dy = e.translationY;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist > maxDist) {
+            dx = (dx / dist) * maxDist;
+            dy = (dy / dist) * maxDist;
+          }
+          rightStickX.setValue(dx);
+          rightStickY.setValue(dy);
+          setVirtualCamera(dx / maxDist, dy / maxDist);
+        })
+        .onFinalize(() => {
+          rightStickX.setValue(0);
+          rightStickY.setValue(0);
+          rightStickOpacity.setValue(0.4);
+          setVirtualCamera(0, 0);
+        }),
+    [allMobileGestureRefs, rightStickOpacity, rightStickX, rightStickY, setVirtualCamera]
+  );
 
   // Tap for jumping like a dolphin
-  const doubleTapJump = Gesture.Tap()
-    .runOnJS(true)
-    .numberOfTaps(2)
-    .onStart(() => {
-      setVirtualButton('jump', true);
-      setTimeout(() => setVirtualButton('jump', false), 200);
-    });
-
-  const gestureComposerLeft = Gesture.Simultaneous(leftPan, doubleTapJump);
-  const gestureComposerRight = Gesture.Simultaneous(rightPan, doubleTapJump);
+  const doubleTapJump = useMemo(
+    () =>
+      Gesture.Tap()
+        .withRef(doubleTapRef)
+        .simultaneousWithExternalGesture(
+          ...allMobileGestureRefs.filter((r) => r !== doubleTapRef)
+        )
+        .runOnJS(true)
+        .numberOfTaps(2)
+        .onStart(() => {
+          if (doubleTapTimeoutRef.current) {
+            clearTimeout(doubleTapTimeoutRef.current);
+          }
+          setVirtualButton('jump', true);
+          doubleTapTimeoutRef.current = setTimeout(() => {
+            setVirtualButton('jump', false);
+            doubleTapTimeoutRef.current = null;
+          }, 200);
+        }),
+    [allMobileGestureRefs, setVirtualButton]
+  );
 
   return (
     <View style={styles.container} pointerEvents="box-none">
@@ -315,26 +500,18 @@ export function UI() {
         <View style={styles.hudContainer} pointerEvents="box-none">
           {/* Mobile Gesture Overlay */}
           {isMobile && (
-        <View style={styles.gestureOverlay} pointerEvents="box-none">
-          <GestureDetector gesture={doubleTapJump}>
-            <View style={StyleSheet.absoluteFill} pointerEvents="box-none" />
-          </GestureDetector>
-
-          {/* Static Left Joystick */}
-          <GestureDetector gesture={leftPan}>
-            <View style={[styles.joystickBase, styles.joystickLeft]} pointerEvents="auto">
-              <Animated.View style={[styles.joystickNub, { transform: [{ translateX: leftStickX }, { translateY: leftStickY }], opacity: leftStickActive ? 0.9 : 0.4 }]} pointerEvents="none" />
-            </View>
-          </GestureDetector>
-          
-          {/* Static Right Joystick */}
-          <GestureDetector gesture={rightPan}>
-            <View style={[styles.joystickBase, styles.joystickRight]} pointerEvents="auto">
-              <Animated.View style={[styles.joystickNub, { transform: [{ translateX: rightStickX }, { translateY: rightStickY }], opacity: rightStickActive ? 0.9 : 0.4 }]} pointerEvents="none" />
-            </View>
-          </GestureDetector>
-        </View>
-      )}
+            <MobileGestureOverlay
+              doubleTapJump={doubleTapJump}
+              leftPan={leftPan}
+              rightPan={rightPan}
+              leftStickX={leftStickX}
+              leftStickY={leftStickY}
+              leftStickOpacity={leftStickOpacity}
+              rightStickX={rightStickX}
+              rightStickY={rightStickY}
+              rightStickOpacity={rightStickOpacity}
+            />
+          )}
 
       {/* Crosshair */}
       <View style={styles.crosshair} pointerEvents="none" />
@@ -385,26 +562,14 @@ export function UI() {
 
       {/* Action Buttons Overlay for Mobile specific interactions */}
       {isMobile && (
-        <>
-
-
-          <View style={styles.mobileActionsRight} pointerEvents="box-none">
-            <View style={styles.actionRow}>
-              {/* Jump */}
-              <ActionButton icon={ArrowUp} actionName="jump" />
-              {/* Crouch/Dive */}
-              <ActionButton icon={ArrowDown} actionName="crouch" />
-            </View>
-            <View style={styles.actionRow}>
-              {/* Action 1 */}
-              <ActionButton icon={Hammer} actionName="action1" />
-              {/* Action 2 */}
-              <ActionButton icon={TreePine} actionName="action2" />
-              {/* Action 3 */}
-              <ActionButton icon={Droplets} actionName="action3" />
-            </View>
-          </View>
-        </>
+        <MobileActionsOverlay
+          jumpBtnRef={jumpBtnRef}
+          crouchBtnRef={crouchBtnRef}
+          action1BtnRef={action1BtnRef}
+          action2BtnRef={action2BtnRef}
+          action3BtnRef={action3BtnRef}
+          allMobileGestureRefs={allMobileGestureRefs}
+        />
       )}
 
       {/* Desktop Controls Helper */}
@@ -670,8 +835,13 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.2)',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   actionButtonPressed: {
+    backgroundColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  actionButtonPressedOverlay: {
+    borderRadius: 32,
     backgroundColor: 'rgba(255, 255, 255, 0.3)',
   },
   desktopControls: {
