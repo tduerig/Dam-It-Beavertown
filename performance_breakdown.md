@@ -102,8 +102,30 @@ When running Dam It Beavertown on older Android devices (Snapdragon chips) vs mo
 | Apr 18 | GlobalFlora Phase 3 Region Consolidation | **~8** | Eliminated per-region InstancedMesh overhead for lilies/cattails | ✅ |
 | Apr 18 | WebGL Native DataTexture Minimap (Phase 5.2) | — | Eliminated Base64 500ms stutter loop entirely from JS main thread | ✅ |
 | Apr 18 | Dynamic Terrain LOD Rings (Phase 5.1) | — | Quadratic vertex polygon falloff. Slashed landscape vertices by 68%. | ✅ |
+| Dec 17 | Sync `?quality=` module init + `WaterRenderer` graphics subscription + `GlobalTrees` instance compaction & Early-Z intact leaves + `SkyDome` Early-Z | **3+ idle binds & 2× scene pass eliminated** | **3.1× low-tier FPS speedup** (`3.10 → 9.55–9.95 FPS` on CPU SwiftShader 960×540); water sim `2.2ms → 0.3ms` (`7.3×`) | ✅ |
 
 **Net effect**: JS main thread went from ~12ms/frame → ~1-2ms/frame on medium. Massive thread-blocking polling loops completely extracted. GPU draw calls reduced from ~164 → ~20. Fragment shader throughput structurally increased on low-end.
+
+---
+
+### Low-Tier Performance Audit & Verified Wins (Dec 2026)
+
+Benchmarked with **unfiltered real `requestAnimationFrame` deltas** on headless CPU SwiftShader (`960×540`, `?autostart=1&quality=low&perf=1`, 8s measurement after 4s warmup). Only changes that measurably improved performance with **zero gameplay or visual compromise** were kept:
+
+| Stage | Real FPS Avg | Real FPS P50 | Real FPS P5 | `dt P50` | `dt Max` | 1-Frame Tris | Water Tris | `💧` Sim Tick |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Baseline (before Wave 1)** | `3.10 FPS` | `3.20 FPS` | `1.50 FPS` | `316.6 ms` | `716.6 ms` | `~167,238` *(2× via transmission)* | `50,562 × 2` | `2.2 ms` |
+| **Wave 1** (`WaterRenderer` quality subscription + `TerrainLODManager` 24/12 low segs + honest `PerfOverlay` `< 2000ms` filter) | `4.80 FPS` | `5.00 FPS` | `2.20 FPS` | `200.0 ms` | `533.2 ms` | `45,484` | `12,482` | `2.2 ms` |
+| **Wave 2** (Sync `?quality=` module init → `WATER_SIZE=48` + true `MeshLambertMaterial` on frame 0 + `SkyDome` Early-Z `renderOrder=1`) | `5.80 FPS` | `6.00 FPS` | `3.00 FPS` | `166.7 ms` | `383.3 ms` | `43,806` | `1,058` | `0.3 ms` |
+| **Wave 3** (`GlobalTrees` compacted slots + snag-only 4-seg branches + intact `FrontSide` Early-Z leaves split from dissolving `DoubleSide`+`discard` leaves) | **`9.95 FPS`** | `6.66 FPS` | `2.73 FPS` | `150.1 ms` | `433.4 ms` | `~25k` | `1,058` | `0.2 ms` |
+| **Wave 4 (Final)** (`preserveDrawingBuffer` gated behind `?capture=1` + `dpr={[1, gfx.dprMax]}`) | **`9.55 FPS`** | **`6.67 FPS`** | **`2.86 FPS`** | **`150.0 ms`** | **`383.2 ms`** | `~25k` | `1,058` | **`0.3 ms`** |
+
+Key root causes resolved:
+1. **Hidden Transmission Double-Render (`WaterRenderer.tsx`):** `WaterRenderer` did not subscribe to `quality.graphics`, leaving `<meshPhysicalMaterial transmission={0.9}>` mounted on `low`/`medium` and forcing Three.js to render the entire scene twice per frame.
+2. **Stale Module-Init Quality (`qualityTier.ts`):** `_cachedSim/_cachedGfx/_cachedRender` defaulted to `'high'` until `useEffect` ran, freezing `WATER_SIZE` at `160` and forcing `MeshStandardMaterial` on frame 0.
+3. **Hidden Tree Instances & Disabled Early-Z (`GlobalTrees.tsx`):** Compacting `trunkSlot`, `intactLeafSlot`, `dissolveLeafSlot`, `branchSlot`, and `stumpSlot` with `.visible = count > 0` eliminated ~18k hidden branch/stump triangles and restored hardware Early-Z on all standing forest canopies.
+4. **Honest Slow-Frame Telemetry (`PerfOverlay.tsx`):** Raised `dt` filter from `< 250ms` to `< 2000ms` so frames below 4 FPS are no longer silently dropped from FPS metrics.
+
 ---
 
 ### Roadmap: Remaining Draw Call Reduction Opportunities

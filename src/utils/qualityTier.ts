@@ -98,7 +98,7 @@ export interface RenderingConfig {
   minimapUpdateMs: number;
 }
 
-const RENDER_CONFIGS: Record<QualityLevel, RenderingConfig> = {
+export const RENDER_CONFIGS: Record<QualityLevel, RenderingConfig> = {
   low: {
     rainCount: 200,
     chunkViewDistance: 2,

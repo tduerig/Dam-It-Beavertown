@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import * as THREE from 'three';
 import { waterEngine, WATER_SIZE } from '../utils/WaterEngine';
 import { useGameStore } from '../store';
-import { getSimConfig, getRenderConfig, getGraphicsConfig } from '../utils/qualityTier';
+import { getSimConfig, getRenderConfig, GFX_CONFIGS } from '../utils/qualityTier';
 import { reportWaterTickCost } from './PerfOverlay';
 
 export function WaterRenderer() {
@@ -26,6 +26,12 @@ export function WaterRenderer() {
     g.translate(-0.5 - halfOffset, 0, -0.5 - halfOffset);
     return g;
   }, [gridSegs, stride]);
+
+  useEffect(() => {
+    return () => {
+      geo.dispose();
+    };
+  }, [geo]);
 
   // Decoupled Physics Loop: Runs at a fixed TPS independent of the render thread.
   // On low/medium sim quality, uses banded updates to spread work across ticks.
@@ -202,7 +208,7 @@ export function WaterRenderer() {
     }
   });
 
-  const usePhysical = graphicsQuality === 'high' && getGraphicsConfig().usePhysicalWaterMat;
+  const usePhysical = !!GFX_CONFIGS[graphicsQuality]?.usePhysicalWaterMat;
 
   return (
     <mesh ref={meshRef} receiveShadow>

@@ -5,7 +5,7 @@ import { CHUNK_SIZE, getTerrainHeight } from '../utils/terrain';
 import { useGameStore } from '../store';
 import { isChunkTerrainDirty, getGlobalStamp, hasAnyOffsets, getInterpolatedOffset } from '../utils/terrainOffsets';
 import { getMudLevel, isMudChunkDirty, getMudGlobalStamp } from '../utils/mudEngine';
-import { getRenderConfig, createMaterial } from '../utils/qualityTier';
+import { getRenderConfig, RENDER_CONFIGS, createMaterial } from '../utils/qualityTier';
 
 // Hoisted objects
 const _color = new THREE.Color();
@@ -344,7 +344,7 @@ function MergedTerrainRing({ minRadius, maxRadius, segments }: RingProps) {
 
 export function TerrainLODManager() {
   const renderQuality = useGameStore(state => state.settings.quality.rendering);
-  const viewDistance = getRenderConfig().chunkViewDistance;
+  const viewDistance = RENDER_CONFIGS[renderQuality]?.chunkViewDistance ?? getRenderConfig().chunkViewDistance;
   const ring0Segs = renderQuality === 'low' ? 24 : 40;
   const ring1Segs = renderQuality === 'low' ? 12 : 20;
 

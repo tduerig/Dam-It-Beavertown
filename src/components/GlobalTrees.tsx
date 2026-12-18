@@ -416,12 +416,23 @@ export function GlobalTrees() {
       if (totalVisited >= MAX_TREES) break;
     }
 
-    // Set counts to exact active instances — zero hidden dummy geometry submitted to GPU
+    // Set counts and visibility to exact active instances — zero hidden dummy geometry or 0-count binds
     trunkRef.current.count = trunkSlot;
+    trunkRef.current.visible = trunkSlot > 0;
     leavesRef.current.count = intactLeafSlot;
-    if (dissolvingLeavesRef.current) dissolvingLeavesRef.current.count = dissolveLeafSlot;
-    if (stumpRef.current) stumpRef.current.count = stumpSlot;
-    if (branchRef.current) branchRef.current.count = branchSlot;
+    leavesRef.current.visible = intactLeafSlot > 0;
+    if (dissolvingLeavesRef.current) {
+      dissolvingLeavesRef.current.count = dissolveLeafSlot;
+      dissolvingLeavesRef.current.visible = dissolveLeafSlot > 0;
+    }
+    if (stumpRef.current) {
+      stumpRef.current.count = stumpSlot;
+      stumpRef.current.visible = stumpSlot > 0;
+    }
+    if (branchRef.current) {
+      branchRef.current.count = branchSlot;
+      branchRef.current.visible = branchSlot > 0;
+    }
 
     // Flag GPU uploads only when instances exist
     if (trunkSlot > 0) {
