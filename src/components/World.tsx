@@ -13,11 +13,15 @@ import { MinimapHUD } from './MinimapHUD';
 import { WildlifeRenderer } from './WildlifeRenderer';
 import { CoastalProps } from './CoastalProps';
 import { FlyoverCamera } from './FlyoverCamera';
+import { BirdRideCamera } from './BirdRideCamera';
 
 export function World() {
-  // Only re-render chunks when the player crosses a 40-meter threshold boundary natively
+  // Only re-render chunks when the active focus crosses a 40-meter threshold boundary natively
   const chunkCoords = useGameStore(state => {
-    return `${Math.floor(state.playerPosition[0] / CHUNK_SIZE)},${Math.floor(state.playerPosition[2] / CHUNK_SIZE)}`;
+    const focus = (state.gameState === 'bird_ride' && state.birdFocusPosition)
+      ? state.birdFocusPosition
+      : state.playerPosition;
+    return `${Math.floor(focus[0] / CHUNK_SIZE)},${Math.floor(focus[2] / CHUNK_SIZE)}`;
   });
   
   const [chunkXStr, chunkZStr] = chunkCoords.split(',');
@@ -48,6 +52,7 @@ export function World() {
       <WildlifeRenderer />
       <CoastalProps />
       <FlyoverCamera />
+      <BirdRideCamera />
       <DraggableLogs />
       <Particles />
       <MinimapHUD />

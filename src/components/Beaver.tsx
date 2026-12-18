@@ -103,7 +103,8 @@ export function Beaver() {
 
   useFrame((state, delta) => {
     const { gameState } = useGameStore.getState();
-    if (gameState !== 'playing') return;
+    if (gameState !== 'playing' && gameState !== 'bird_ride') return;
+    const allowManual = gameState === 'playing';
 
     const now = performance.now();
     // Use custom delta, strongly clamped to 0.05 to prevent physics springs from EXPLODING during initial render lag
@@ -142,31 +143,33 @@ export function Beaver() {
     
     // Movement
     const moveDir = _moveDir.set(0, 0, 0);
-    if (keys['KeyW']) moveDir.z -= 1;
-    if (keys['KeyS']) moveDir.z += 1;
-    if (keys['KeyA']) moveDir.x -= 1;
-    if (keys['KeyD']) moveDir.x += 1;
-    
-    if (virtualJoystick.x !== 0 || virtualJoystick.y !== 0) {
-      moveDir.x += virtualJoystick.x;
-      moveDir.z += virtualJoystick.y;
+    if (allowManual) {
+      if (keys['KeyW']) moveDir.z -= 1;
+      if (keys['KeyS']) moveDir.z += 1;
+      if (keys['KeyA']) moveDir.x -= 1;
+      if (keys['KeyD']) moveDir.x += 1;
+      
+      if (virtualJoystick.x !== 0 || virtualJoystick.y !== 0) {
+        moveDir.x += virtualJoystick.x;
+        moveDir.z += virtualJoystick.y;
+      }
+
+      // Camera Controls
+      if (keys['ArrowLeft']) setCameraAngle(cameraAngle - 2 * dt);
+      if (keys['ArrowRight']) setCameraAngle(cameraAngle + 2 * dt);
+      if (keys['ArrowUp']) setCameraPitch(cameraPitch + 2 * dt);
+      if (keys['ArrowDown']) setCameraPitch(cameraPitch - 2 * dt);
+      
+      if (virtualCamera.x !== 0) setCameraAngle(cameraAngle + virtualCamera.x * 2 * dt);
+      if (virtualCamera.y !== 0) setCameraPitch(cameraPitch - virtualCamera.y * 2 * dt);
+
+      // Rain Controls
+      if (keys['Equal'] || keys['NumpadAdd']) setRainIntensity(rainIntensity + 0.5 * dt);
+      if (keys['Minus'] || keys['NumpadSubtract']) setRainIntensity(rainIntensity - 0.5 * dt);
     }
 
-    // Camera Controls
-    if (keys['ArrowLeft']) setCameraAngle(cameraAngle - 2 * dt);
-    if (keys['ArrowRight']) setCameraAngle(cameraAngle + 2 * dt);
-    if (keys['ArrowUp']) setCameraPitch(cameraPitch + 2 * dt);
-    if (keys['ArrowDown']) setCameraPitch(cameraPitch - 2 * dt);
-    
-    if (virtualCamera.x !== 0) setCameraAngle(cameraAngle + virtualCamera.x * 2 * dt);
-    if (virtualCamera.y !== 0) setCameraPitch(cameraPitch - virtualCamera.y * 2 * dt);
-
-    // Rain Controls
-    if (keys['Equal'] || keys['NumpadAdd']) setRainIntensity(rainIntensity + 0.5 * dt);
-    if (keys['Minus'] || keys['NumpadSubtract']) setRainIntensity(rainIntensity - 0.5 * dt);
-
-    const isCrouching = keys['ShiftLeft'] || keys['ShiftRight'] || keys['KeyC'] || virtualButtons.crouch;
-    const isJumping = keys['Space'] || virtualButtons.jump;
+    const isCrouching = allowManual && (keys['ShiftLeft'] || keys['ShiftRight'] || keys['KeyC'] || virtualButtons.crouch);
+    const isJumping = allowManual && (keys['Space'] || virtualButtons.jump);
     const isDragging = useGameStore.getState().draggableLogs.some(l => l.isDragged);
 
     // Determine speed based on state
@@ -558,30 +561,32 @@ export function Beaver() {
       }
     }
 
-    // Camera follow
-    const distance = 15;
-    const cameraOffset = _cameraOffset.set(
-      Math.sin(cameraAngle) * Math.cos(cameraPitch) * distance,
-      Math.sin(cameraPitch) * distance,
-      Math.cos(cameraAngle) * Math.cos(cameraPitch) * distance
-    );
-    const targetCameraPos = _targetCameraPos.copy(pos).add(cameraOffset);
-    
-    // 1. Minimum height clamp for target offset
-    const targetGroundHeight = getTerrainHeight(targetCameraPos.x, targetCameraPos.z);
-    targetCameraPos.y = Math.max(targetCameraPos.y, targetGroundHeight + 1.5);
-    
-    // Anti-overshoot clamp for camera
-    const lerpFactor = Math.min(1.0, 5 * delta);
-    camera.position.lerp(targetCameraPos, lerpFactor);
-    
-    // 2. Minimum height clamp during active lerp transit (skating over ridges)
-    const currentGroundHeight = getTerrainHeight(camera.position.x, camera.position.z);
-    if (camera.position.y < currentGroundHeight + 1.0) {
-      camera.position.y = currentGroundHeight + 1.0;
+    // Camera follow (disabled during bird_ride so BirdRideCamera owns the camera)
+    if (allowManual) {
+      const distance = 15;
+      const cameraOffset = _cameraOffset.set(
+        Math.sin(cameraAngle) * Math.cos(cameraPitch) * distance,
+        Math.sin(cameraPitch) * distance,
+        Math.cos(cameraAngle) * Math.cos(cameraPitch) * distance
+      );
+      const targetCameraPos = _targetCameraPos.copy(pos).add(cameraOffset);
+      
+      // 1. Minimum height clamp for target offset
+      const targetGroundHeight = getTerrainHeight(targetCameraPos.x, targetCameraPos.z);
+      targetCameraPos.y = Math.max(targetCameraPos.y, targetGroundHeight + 1.5);
+      
+      // Anti-overshoot clamp for camera
+      const lerpFactor = Math.min(1.0, 5 * delta);
+      camera.position.lerp(targetCameraPos, lerpFactor);
+      
+      // 2. Minimum height clamp during active lerp transit (skating over ridges)
+      const currentGroundHeight = getTerrainHeight(camera.position.x, camera.position.z);
+      if (camera.position.y < currentGroundHeight + 1.0) {
+        camera.position.y = currentGroundHeight + 1.0;
+      }
+      
+      camera.lookAt(pos);
     }
-    
-    camera.lookAt(pos);
   });
 
   return (

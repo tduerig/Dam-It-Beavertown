@@ -33,16 +33,19 @@ export function WaterRenderer() {
     
     const interval = setInterval(() => {
       const state = useGameStore.getState();
-      if (state.gameState !== 'playing' && state.gameState !== 'report') return;
+      if (state.gameState !== 'playing' && state.gameState !== 'report' && state.gameState !== 'bird_ride') return;
       
       if (isUpdating) return; // Prevent Hermes callback queue lockup on slow devices!
       isUpdating = true;
       
       const t0 = performance.now();
       const dt = 1.0 / simConfig.physicsTPS;
+      const focusPos = (state.gameState === 'bird_ride' && state.birdFocusPosition)
+        ? state.birdFocusPosition
+        : state.playerPosition;
       waterEngine.update(
-        state.playerPosition[0], 
-        state.playerPosition[2], 
+        focusPos[0], 
+        focusPos[2], 
         state.placedBlocks, 
         state.draggableLogs, 
         dt, 
@@ -73,7 +76,7 @@ export function WaterRenderer() {
 
   useFrame((state, delta) => { 
     const { gameState } = useGameStore.getState();
-    if (gameState !== 'playing' && gameState !== 'report') return;
+    if (gameState !== 'playing' && gameState !== 'report' && gameState !== 'bird_ride') return;
        
     if (meshRef.current && geoRef.current) {
       const renderConfig = getRenderConfig();

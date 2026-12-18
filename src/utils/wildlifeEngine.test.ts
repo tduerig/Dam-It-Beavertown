@@ -488,4 +488,104 @@ describe('WildlifeEngine — Elevation Zones, Pond Hydrology & Otter Predation',
     engine.tick(0, 1.5, -60, 1 / 30);
     expect(starving.active).toBe(false);
   });
+
+  it('launches stranded fish out of a closed terrain divot toward closest water via U-curl arc', () => {
+    // Realistic closed terrain divot (~0.55m rim) centered at (8, 0) with deep river water at x <= 4
+    const divotWorld: WildlifeWorldQuery = {
+      getTerrainHeight: (x: number, z: number) => {
+        if (x <= 4) return 0;
+        const dx = x - 8;
+        const dz = z;
+        return 1.5 + Math.min(0.55, (dx * dx + dz * dz) * 0.08);
+      },
+      getRiverCenter: () => 0,
+      getRiverWidth: () => 4,
+      getWaterDepth: (x: number) => (x <= 4 ? 1.8 : 0),
+      getSurfaceHeight: (x: number) => (x <= 4 ? 1.8 : -100),
+      getWaterSpeedSq: () => 0.1,
+      getAllFloraChunks: () => [],
+    };
+    const engine = new WildlifeEngine(divotWorld);
+    engine.setSimQuality('low');
+    engine.reset(707);
+    engine.tick(0, 0, 0, 1 / 30);
+
+    const fish = engine.fish[0];
+    fish.active = true;
+    fish.x = 8.0;
+    fish.z = 0.0;
+    fish.y = divotWorld.getTerrainHeight(8.0, 0.0) + 0.14;
+    fish.vx = 0;
+    fish.vz = 0;
+    fish.cooldown = 0;
+    fish.state = 'school';
+
+    let launched = false;
+    let escapedToWater = false;
+    for (let t = 0; t < 240; t++) {
+      engine.tick(0, 0, 80, 1 / 30);
+      engine.clearEvents();
+      if (fish.state === 'jump' && fish.vy > 3.5 && fish.vx < -2.0) {
+        launched = true;
+      }
+      if (fish.x <= 4.0 && fish.state === 'school') {
+        escapedToWater = true;
+        break;
+      }
+    }
+
+    expect(launched).toBe(true);
+    expect(escapedToWater).toBe(true);
+    assertAllFinite(engine.fish);
+  });
+
+  it('prevents otter high-frequency yaw oscillation near a curved bank/dam via steering commitment', () => {
+    // Narrow curved channel with a dry dam wall at z >= 12
+    const curvedDamWorld: WildlifeWorldQuery = {
+      getTerrainHeight: (x: number, z: number) => (z >= 12 || Math.abs(x - Math.sin(z * 0.15) * 3) > 4.5 ? 2.5 : 0),
+      getRiverCenter: (z: number) => Math.sin(z * 0.15) * 3,
+      getRiverWidth: () => 4.5,
+      getWaterDepth: (x: number, z: number) => (z >= 12 || Math.abs(x - Math.sin(z * 0.15) * 3) > 4.5 ? 0 : 1.4),
+      getSurfaceHeight: (x: number, z: number) => (z >= 12 || Math.abs(x - Math.sin(z * 0.15) * 3) > 4.5 ? -100 : 1.4),
+      getWaterSpeedSq: () => 0.15,
+      getAllFloraChunks: () => [],
+    };
+    const engine = new WildlifeEngine(curvedDamWorld);
+    engine.setSimQuality('low');
+    engine.reset(808);
+    engine.tick(0, 0, 0, 1 / 30);
+
+    const otter = engine.otters[0];
+    otter.active = true;
+    otter.x = curvedDamWorld.getRiverCenter(10.5);
+    otter.z = 10.5;
+    otter.y = 1.4;
+    otter.yaw = 0; // heading straight into dam at z = 12
+    otter.state = 'frolic';
+    otter.energy = 0.8;
+    otter.cooldown = 10; // no hop during test
+
+    let prevYaw = otter.yaw;
+    let prevSign = 0;
+    let signFlips = 0;
+    for (let t = 0; t < 120; t++) {
+      engine.tick(0, 0, -40, 1 / 30);
+      engine.clearEvents();
+      let dYaw = otter.yaw - prevYaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      if (Math.abs(dYaw) > 0.005) {
+        const sign = Math.sign(dYaw);
+        if (prevSign !== 0 && sign !== prevSign) {
+          signFlips++;
+        }
+        prevSign = sign;
+      }
+      prevYaw = otter.yaw;
+    }
+
+    // Over 4 seconds (120 ticks) near a curved bank + dam, committed steering should flip direction <= 6 times
+    expect(signFlips).toBeLessThanOrEqual(6);
+    assertAllFinite(engine.otters);
+  });
 });

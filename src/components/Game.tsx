@@ -191,7 +191,9 @@ export function Game() {
       }
 
       let nextFlyoverSeg: number | null = null;
-      if (params.get('report') === '1') {
+      if (params.get('bird') === '1') {
+        nextGameState = 'bird_ride';
+      } else if (params.get('report') === '1') {
         nextGameState = 'report';
         const segParam = params.get('segment');
         if (segParam !== null) {

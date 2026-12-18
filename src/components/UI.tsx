@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { View, Text, StyleSheet, Platform, Pressable, ScrollView, useWindowDimensions, Animated } from 'react-native';
 import { useGameStore } from '../store';
-import { Hammer, Droplets, TreePine, Download, Upload, CloudRain, ArrowUp, ArrowDown, Settings, Save, FolderOpen, Leaf, Bot } from 'lucide-react-native';
+import { Hammer, Droplets, TreePine, Download, Upload, CloudRain, ArrowUp, ArrowDown, Settings, Save, FolderOpen, Leaf, Bot, Bird } from 'lucide-react-native';
 import { getTerrainHeight, getRiverCenter, RIVER_WIDTH } from '../utils/terrain';
 import { QualityLevel } from '../utils/qualityTier';
 import { Minimap, MinimapLegend } from './Minimap';
@@ -9,6 +9,7 @@ import { ElevationGauge } from './ElevationGauge';
 import { Gesture, GestureDetector, GestureType } from 'react-native-gesture-handler';
 import { SaveLoadModal } from './SaveLoadModal';
 import { WatershedNewsOverlay } from './WatershedNewsOverlay';
+import { BirdRideOverlay } from './BirdRideOverlay';
 
 type ActionButtonName = 'jump' | 'crouch' | 'action1' | 'action2' | 'action3';
 
@@ -194,6 +195,7 @@ export function UI() {
   const gameState = useGameStore((state) => state.gameState);
   const setGameState = useGameStore((state) => state.setGameState);
   const startReport = useGameStore((state) => state.startReport);
+  const startBirdRide = useGameStore((state) => state.startBirdRide);
   const setPlayerPosition = useGameStore((state) => state.setPlayerPosition);
   
   // React 19 RN-Web SyntheticEvent Bypass
@@ -680,6 +682,13 @@ export function UI() {
               <Text style={{ fontSize: isShortLandscape ? 16 : 18 }}>📺</Text>
             </Pressable>
             <Pressable 
+              style={[styles.statRow, styles.borderLeft, styles.hudTouchBtn, isShortLandscape && { paddingLeft: 8, paddingRight: 4 }]} 
+              onPress={() => startBirdRide()}
+              accessibilityLabel="Bird Ride-Along Camera"
+            >
+              <Bird color="#7dd3fc" size={isShortLandscape ? 20 : 24} />
+            </Pressable>
+            <Pressable 
               style={[styles.statRow, styles.borderLeft, styles.hudTouchBtn, { marginRight: 0 }, isShortLandscape && { paddingLeft: 8, paddingRight: 2 }]} 
               onPress={() => setGameState('paused')}
               accessibilityLabel="Pause and Settings"
@@ -731,6 +740,9 @@ export function UI() {
       )}
       {/* BNN Watershed News Broadcast Overlay */}
       <WatershedNewsOverlay />
+
+      {/* Zen AI-Bird Ride-Along Overlay */}
+      <BirdRideOverlay />
 
       {/* Save/Load Modal */}
       <SaveLoadModal

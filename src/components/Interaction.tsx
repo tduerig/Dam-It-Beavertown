@@ -7,6 +7,7 @@ import { getTerrainHeight, getBaseTerrainHeight, getRiverCenter, RIVER_WIDTH, CH
 import { canGatherMud, gatherMud } from '../utils/mudEngine';
 import * as THREE from 'three';
 import { soundEngine } from '../utils/SoundEngine';
+import { coastalDriftwoodPositions } from './CoastalProps';
 
 const INTERACTION_DISTANCE = 3;
 
@@ -182,6 +183,21 @@ export function Interaction() {
             if (collected) break;
           }
           if (collected) break;
+        }
+      }
+
+      if (!collected) {
+        for (let di = 0; di < coastalDriftwoodPositions.length; di++) {
+          const [dx, dy, dz] = coastalDriftwoodPositions[di];
+          const dSq = (playerVec.x - dx) * (playerVec.x - dx) + (playerVec.z - dz) * (playerVec.z - dz);
+          if (dSq <= 3.5 * 3.5) {
+            state.addInventory('stick', 2);
+            state.triggerAction('gather', 'stick');
+            state.spawnParticles([dx, dy + 0.35, dz], '#9a8770');
+            soundEngine.playChop();
+            collected = true;
+            break;
+          }
         }
       }
 

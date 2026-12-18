@@ -72,6 +72,11 @@ export interface WildlifeEntity {
   age: number;
   /** 0 = fry / pup, 1 = juvenile, 2 = adult */
   stage: number;
+  /** Steering commitment & stranding timers (zero-GC pre-allocated) */
+  turnBias: number;
+  turnCommitTimer: number;
+  strandedTimer: number;
+  lowSpeedTimer: number;
 }
 
 export interface WildlifeTelemetry {
@@ -162,6 +167,10 @@ function createEmptyEntity(): WildlifeEntity {
     energy: 0.65,
     age: 0,
     stage: 2,
+    turnBias: 0,
+    turnCommitTimer: 0,
+    strandedTimer: 0,
+    lowSpeedTimer: 0,
   };
 }
 
@@ -185,6 +194,13 @@ function lerpAngle(current: number, target: number, t: number): number {
   while (diff < -Math.PI) diff += Math.PI * 2;
   while (diff > Math.PI) diff -= Math.PI * 2;
   return current + diff * clamp(t, 0, 1);
+}
+
+function stepAngleCapped(current: number, target: number, maxDelta: number): number {
+  let diff = target - current;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  return current + clamp(diff, -maxDelta, maxDelta);
 }
 
 function sanitizeEntity(e: WildlifeEntity) {
@@ -409,6 +425,11 @@ export class WildlifeEngine {
     ev.y = y;
     ev.z = z;
     ev.intensity = intensity;
+  }
+
+  /** Public helper so external systems (e.g. Osprey swoop skim) can emit a live splash ring. */
+  public emitSplash(x: number, z: number, intensity = 0.85) {
+    this.emitWaterSplash('splash', x, z, intensity, 0.05, true);
   }
 
   /**
@@ -1251,14 +1272,17 @@ export class WildlifeEngine {
 
       const currDepth = this.world.getWaterDepth(e.x, e.z);
 
-      // ── B. Stranded on Dry Ground / Dam Slope -> Downhill Log-Roll ───────
+      // ── B. Stranded on Dry Ground / Dam Slope -> Downhill Log-Roll & Basin-Escape U-Curl ──
       if (currDepth < minDepth) {
         if (e.state !== 'stranded') {
           e.state = 'stranded';
           e.vy = 0;
           e.pitch = 0;
           e.stateTimer = 0.6 + this.rng() * 0.8;
+          e.strandedTimer = 0;
+          e.lowSpeedTimer = 0;
         }
+        e.strandedTimer += dt;
 
         // Sample terrain gradient (downhill = negative gradient)
         const hxP = this.world.getTerrainHeight(e.x + 0.8, e.z);
@@ -1295,7 +1319,7 @@ export class WildlifeEngine {
           e.roll += rollDist / fishRadius;
           e.pitch = 0;
         } else {
-          // Flat dry ground: damp quickly (no sliming), occasional small flop toward water
+          // Flat dry ground: damp quickly (no sliming)
           const flatDamp = Math.max(0, 1 - 8.0 * dt);
           e.vx *= flatDamp;
           e.vz *= flatDamp;
@@ -1305,19 +1329,69 @@ export class WildlifeEngine {
           e.z = clamp(e.z + stepZ, minZ, maxZ);
           e.roll += Math.sqrt(stepX * stepX + stepZ * stepZ) / fishRadius;
           e.pitch = 0;
+        }
 
-          if (e.stateTimer <= 0 && e.cooldown <= 0) {
-            const riverX = this.world.getRiverCenter(e.z);
-            const toRiverX = riverX - e.x;
-            const toDirX = Math.abs(toRiverX) > 0.1 ? Math.sign(toRiverX) : (this.rng() < 0.5 ? 1 : -1);
-            e.state = 'jump';
-            e.vy = 2.6 + this.rng() * 0.8;
-            e.vx = toDirX * 2.2;
-            e.vz = (this.rng() - 0.5) * 1.2;
-            e.yaw = Math.atan2(e.vx, e.vz);
-            e.cooldown = 1.4 + this.rng() * 1.0;
-            this.fishJumpCount++;
+        // Track low-speed divot trapping
+        const curRollSpdSq = e.vx * e.vx + e.vz * e.vz;
+        if (curRollSpdSq < 0.30) {
+          e.lowSpeedTimer += dt;
+        } else {
+          e.lowSpeedTimer = 0;
+        }
+
+        // Basin-Escape U-Curl Launch when stuck in a divot or stranded >= 1.8s
+        if ((e.lowSpeedTimer >= 0.9 || e.strandedTimer >= 1.8) && e.cooldown <= 0) {
+          let bestWaterX = this.world.getRiverCenter(e.z);
+          let bestWaterZ = e.z;
+          let bestDistSq = Infinity;
+
+          // Check river center first
+          if (this.world.getWaterDepth(bestWaterX, bestWaterZ) >= minDepth) {
+            const rdx = bestWaterX - e.x;
+            const rdz = bestWaterZ - e.z;
+            bestDistSq = rdx * rdx + rdz * rdz;
           }
+
+          // Radial 8-angle search across 5m, 10m, 16m rings for closest body of water
+          const radii = [5.0, 10.0, 16.0];
+          for (let ri = 0; ri < radii.length; ri++) {
+            const rad = radii[ri];
+            if (rad * rad >= bestDistSq) break;
+            for (let ai = 0; ai < 8; ai++) {
+              const ang = ai * (Math.PI * 0.25);
+              const px = e.x + Math.cos(ang) * rad;
+              const pz = clamp(e.z + Math.sin(ang) * rad, minZ, maxZ);
+              if (this.world.getWaterDepth(px, pz) >= minDepth) {
+                const dSq = (px - e.x) * (px - e.x) + (pz - e.z) * (pz - e.z);
+                if (dSq < bestDistSq) {
+                  bestDistSq = dSq;
+                  bestWaterX = px;
+                  bestWaterZ = pz;
+                }
+              }
+            }
+          }
+
+          const aimX = bestWaterX - e.x;
+          const aimZ = bestWaterZ - e.z;
+          const aimLen = Math.sqrt(aimX * aimX + aimZ * aimZ);
+          const dirX = aimLen > 0.05 ? aimX / aimLen : (this.rng() < 0.5 ? 1 : -1);
+          const dirZ = aimLen > 0.05 ? aimZ / aimLen : 0;
+
+          const launchHSpd = 3.8 + this.rng() * 1.4; // 3.8..5.2 m/s
+          e.state = 'jump';
+          e.vy = 4.5 + this.rng() * 1.1; // 4.5..5.6 m/s high parabolic U-curl arc
+          e.vx = dirX * launchHSpd;
+          e.vz = dirZ * launchHSpd;
+          e.yaw = Math.atan2(e.vx, e.vz);
+          e.pitch = -0.65;
+          e.roll += 1.2;
+          e.strandedTimer = 0;
+          e.lowSpeedTimer = 0;
+          e.cooldown = 1.2 + this.rng() * 0.6;
+          this.fishJumpCount++;
+          sanitizeEntity(e);
+          continue;
         }
 
         // Check if rolling returned the fish into water
@@ -1328,6 +1402,8 @@ export class WildlifeEngine {
           e.state = 'school';
           e.y = Math.max(landY + 0.18, waterY - 0.25);
           e.pitch = 0;
+          e.strandedTimer = 0;
+          e.lowSpeedTimer = 0;
           this.emitWaterSplash('splash', e.x, e.z, 0.3, minDepth);
         } else {
           e.y = landY + 0.14;
@@ -1340,6 +1416,8 @@ export class WildlifeEngine {
       if (e.state === 'stranded') {
         e.state = 'school';
         e.stateTimer = 1.5;
+        e.strandedTimer = 0;
+        e.lowSpeedTimer = 0;
       }
 
       // ── C. In-Water Maturation, Rheotaxis, Eddy-Seeking, Advection & Washout ──
@@ -2033,16 +2111,17 @@ export class WildlifeEngine {
           }
         }
       } else {
-        // 'frolic': organic river-corridor & cove waypoint cruising (replaces tight spirograph loops)
+        // 'frolic': organic river-corridor & cove waypoint cruising with steering-commitment hysteresis
+        e.turnCommitTimer = Math.max(0, e.turnCommitTimer - dt);
         const wdx = e.targetX - e.x;
         const wdz = e.targetZ - e.z;
         const wpDistSq = wdx * wdx + wdz * wdz;
-        const needNewWp = wpDistSq < 6.25 || this.world.getWaterDepth(e.targetX, e.targetZ) < 0.22;
+        const needNewWp = wpDistSq < 6.25 || this.world.getWaterDepth(e.targetX, e.targetZ) < 0.25;
 
         if (needNewWp) {
-          // Pick a wet waypoint 10-25m along the river/pond (with 20% curiosity drift toward player)
+          // Pick a wet waypoint (depth >= 0.25) 10-25m along the river/pond
           let picked = false;
-          for (let attempt = 0; attempt < 6; attempt++) {
+          for (let attempt = 0; attempt < 8; attempt++) {
             let cz: number;
             if (attempt === 0 && Math.abs(e.z - playerZ) < 40 && this.rng() < 0.2) {
               cz = clamp(playerZ + (this.rng() - 0.5) * 16, minZ, maxZ);
@@ -2084,16 +2163,22 @@ export class WildlifeEngine {
           }
         }
 
-        const steerX = (e.targetX - e.x) + sepX * 2.0;
-        const steerZ = (e.targetZ - e.z) + sepZ * 2.0;
-        const desiredYaw = Math.atan2(steerX, steerZ);
-        // Smooth turn-rate limiting for natural sweeping river curves
-        e.yaw = lerpAngle(e.yaw, desiredYaw, dt * 3.2);
+        const maxYawStep = 2.4 * dt; // Capped yaw rate <= 2.4 rad/s eliminates high-frequency twitching
+        if (e.turnCommitTimer > 0 && e.turnBias !== 0) {
+          // Commit cleanly to chosen turn side while clearing bank/dam
+          e.yaw += e.turnBias * Math.min(maxYawStep, 2.0 * dt);
+        } else {
+          const steerX = (e.targetX - e.x) + sepX * 2.0;
+          const steerZ = (e.targetZ - e.z) + sepZ * 2.0;
+          const desiredYaw = Math.atan2(steerX, steerZ);
+          e.yaw = stepAngleCapped(e.yaw, desiredYaw, maxYawStep);
+        }
+
         const cruiseSpd = SPECIES_CONFIGS.otter.baseSpeed * 0.72;
         const fDirX = Math.sin(e.yaw);
         const fDirZ = Math.cos(e.yaw);
 
-        // Probe ahead 1.8m for dry bank / dam crest; steer toward deepest water (e.g. spillway notch!)
+        // Probe ahead 1.8m for dry bank / dam crest
         const probeX = e.x + fDirX * 1.8;
         const probeZ = clamp(e.z + fDirZ * 1.8, minZ, maxZ);
         const nextX = e.x + fDirX * cruiseSpd * dt;
@@ -2105,29 +2190,32 @@ export class WildlifeEngine {
           e.x = nextX;
           e.z = nextZ;
         } else {
-          // Steer smoothly toward deepest neighboring water cell (never walk over dry dam walls)
-          let bestX = -fDirX;
-          let bestZ = -fDirZ;
-          let bestDepth = -1;
-          for (let s = 0; s < FISH_PROBE_X.length; s++) {
-            const sx = e.x + FISH_PROBE_X[s] * 1.5;
-            const sz = clamp(e.z + FISH_PROBE_Z[s] * 1.5, minZ, maxZ);
-            const d = this.world.getWaterDepth(sx, sz);
-            if (d > bestDepth) {
-              bestDepth = d;
-              bestX = FISH_PROBE_X[s];
-              bestZ = FISH_PROBE_Z[s];
+          // Commit to the deeper turn side (or toward river center) for 0.65-0.95s
+          if (e.turnCommitTimer <= 0 || e.turnBias === 0) {
+            const leftYaw = e.yaw + 0.85;
+            const rightYaw = e.yaw - 0.85;
+            const dLeft = this.world.getWaterDepth(e.x + Math.sin(leftYaw) * 2.2, clamp(e.z + Math.cos(leftYaw) * 2.2, minZ, maxZ));
+            const dRight = this.world.getWaterDepth(e.x + Math.sin(rightYaw) * 2.2, clamp(e.z + Math.cos(rightYaw) * 2.2, minZ, maxZ));
+            if (Math.abs(dLeft - dRight) > 0.05) {
+              e.turnBias = dLeft > dRight ? 1 : -1;
+            } else {
+              const rx = this.world.getRiverCenter(e.z);
+              const cross = fDirZ * (rx - e.x) - fDirX * 0;
+              e.turnBias = cross >= 0 ? 1 : -1;
             }
+            e.turnCommitTimer = 0.65 + this.rng() * 0.30;
           }
-          const bLen = Math.sqrt(bestX * bestX + bestZ * bestZ) || 1;
-          e.yaw = lerpAngle(e.yaw, Math.atan2(bestX, bestZ), dt * 6.0);
-          const safeX = e.x + (bestX / bLen) * cruiseSpd * 0.65 * dt;
-          const safeZ = clamp(e.z + (bestZ / bLen) * cruiseSpd * 0.65 * dt, minZ, maxZ);
+
+          e.yaw += e.turnBias * maxYawStep;
+          const tDirX = Math.sin(e.yaw);
+          const tDirZ = Math.cos(e.yaw);
+          const safeX = e.x + tDirX * cruiseSpd * 0.55 * dt;
+          const safeZ = clamp(e.z + tDirZ * cruiseSpd * 0.55 * dt, minZ, maxZ);
           if (this.world.getWaterDepth(safeX, safeZ) >= 0.18) {
             e.x = safeX;
             e.z = safeZ;
           }
-          // Force fresh waypoint on next tick so otter routes around the dam
+          // Re-pick a wet waypoint on next tick once turned away
           e.targetX = e.x;
           e.targetZ = e.z;
         }

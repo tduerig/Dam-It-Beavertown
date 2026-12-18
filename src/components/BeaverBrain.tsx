@@ -16,6 +16,8 @@ export function BeaverBrain() {
 
   useFrame(() => {
     if (!autopilot) return;
+    const gs = useGameStore.getState().gameState;
+    if (gs !== 'playing' && gs !== 'bird_ride') return;
     globalBeaverAI.tick(performance.now(), waterEngine);
   });
 

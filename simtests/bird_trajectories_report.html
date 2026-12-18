@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Beavers Dam It! — AI Bird Trajectory &amp; Camera Comfort Report</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0b1220; color: #e2e8f0; margin: 0; padding: 24px; }
+  h1 { margin: 0 0 6px; color: #f8fafc; }
+  .sub { color: #94a3b8; margin-bottom: 20px; font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .card { background: #131f33; border: 1px solid #1e293b; border-radius: 10px; padding: 14px; }
+  .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; }
+  .val { font-size: 22px; font-weight: 800; color: #38bdf8; margin-top: 4px; }
+  .pass { color: #4ade80; }
+  .charts { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; margin-bottom: 24px; }
+  .chart-box { background: #131f33; border: 1px solid #1e293b; border-radius: 12px; padding: 14px; }
+  .chart-box img { display: block; max-width: 100%; height: auto; border-radius: 8px; }
+  table { width: 100%; max-width: 720px; border-collapse: collapse; background: #131f33; border-radius: 10px; overflow: hidden; }
+  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid #1e293b; font-size: 13px; }
+  th { background: #1e293b; color: #f8fafc; }
+</style>
+</head>
+<body>
+  <h1>🦅 AI Bird Ride-Along Trajectory &amp; Camera Comfort Report</h1>
+  <div class="sub">Simulated 180s @ 30 Hz (5400 ticks, 772 sampled frames) · Generated 2026-12-18T03:04:24.654Z</div>
+  <div class="grid">
+    <div class="card"><div class="label">Min Bird Clearance</div><div class="val pass">6.2m</div><div class="sub">Gate ≥ 5.0m</div></div>
+    <div class="card"><div class="label">Min Cam Clearance</div><div class="val pass">8.75m</div><div class="sub">Gate ≥ 4.5m</div></div>
+    <div class="card"><div class="label">p99 Cam Yaw Rate</div><div class="val pass">0.42 rad/s</div><div class="sub">Gate ≤ 0.55 rad/s</div></div>
+    <div class="card"><div class="label">p99 Cam Pitch Rate</div><div class="val pass">0.229 rad/s</div><div class="sub">Gate ≤ 0.35 rad/s</div></div>
+    <div class="card"><div class="label">POI Framing (≤50°)</div><div class="val pass">64%</div><div class="sub">Gate ≥ 50%</div></div>
+    <div class="card"><div class="label">POI Categories</div><div class="val pass">6</div><div class="sub">Gate ≥ 4</div></div>
+    <div class="card"><div class="label">Tick Cost / NaNs</div><div class="val pass">0.0136 ms / 0</div><div class="sub">Gate &lt; 0.05ms, 0 NaNs</div></div>
+    <div class="card"><div class="label">Flight States</div><div class="val" style="font-size:15px;">C 38.7% · O 58.2% · T 3.1%</div><div class="sub">Cruise / Orbit / Thermal</div></div>
+  </div>
+  <div class="charts">
+    <div class="chart-box">
+      <h3 style="margin-top:0;">Overhead Valley Trajectory (800×800)</h3>
+      <img src="bird_trajectory_overhead.png" alt="Bird Overhead Trajectory" />
+    </div>
+    <div class="chart-box">
+      <h3 style="margin-top:0;">180s Elevation &amp; Clearance Profile (900×420)</h3>
+      <img src="bird_trajectory_elevation.png" alt="Bird Elevation Profile" />
+    </div>
+  </div>
+  <h3>Tour POIs</h3>
+  <table>
+    <thead><tr><th>Label</th><th>Category</th><th>Position (x, y, z)</th><th>Orbit Radius</th></tr></thead>
+    <tbody><tr><td>Player Beaver</td><td><code>beaver</code></td><td>(15.01, 0.84, 15)</td><td>14m</td></tr><tr><td>Main Beaver Dam</td><td><code>dam</code></td><td>(8.51, 6.87, 16)</td><td>15m</td></tr><tr><td>Lilypad Pond</td><td><code>pond</code></td><td>(3.83, 2.99, 6)</td><td>15m</td></tr><tr><td>River Otters</td><td><code>otter</code></td><td>(-4.18, 3.85, -7.29)</td><td>15.5m</td></tr><tr><td>Alpine Grizzly</td><td><code>bear</code></td><td>(21.76, 5.15, -55)</td><td>16.5m</td></tr><tr><td>Coastal Estuary</td><td><code>estuary</code></td><td>(7.47, -12.26, 95)</td><td>18m</td></tr></tbody>
+  </table>
+</body>
+</html>

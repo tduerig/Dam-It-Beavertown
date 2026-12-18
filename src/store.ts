@@ -168,12 +168,16 @@ export interface ParticleEmitter {
 }
 
 interface GameState {
-  gameState: 'start_menu' | 'playing' | 'paused' | 'report';
+  gameState: 'start_menu' | 'playing' | 'paused' | 'report' | 'bird_ride';
   flyoverSegment: number;
   flyoverProgress: number;
   flyoverComplete: boolean;
   flyoverSeekToken: number;
   savedReportPlayerPosition: [number, number, number] | null;
+  birdSightLabel: string;
+  birdFlightState: 'cruise' | 'orbit' | 'thermal' | 'swoop';
+  birdNextSightToken: number;
+  birdFocusPosition: [number, number, number] | null;
   inventory: {
     sticks: number;
     mud: number;
@@ -217,11 +221,15 @@ interface GameState {
   setAutopilot: (val: boolean) => void;
   setAIState: (val: string) => void;
   setAITarget: (val: [number, number, number] | null) => void;
-  setGameState: (state: 'start_menu' | 'playing' | 'paused' | 'report') => void;
+  setGameState: (state: 'start_menu' | 'playing' | 'paused' | 'report' | 'bird_ride') => void;
   setFlyoverState: (segment: number, progress: number, complete?: boolean) => void;
   jumpToFlyoverSegment: (segment: number) => void;
   startReport: () => void;
   exitReport: () => void;
+  startBirdRide: () => void;
+  exitBirdRide: () => void;
+  triggerNextBirdSight: () => void;
+  setBirdRideTelemetry: (label: string, flightState: 'cruise' | 'orbit' | 'thermal' | 'swoop', focusPos: [number, number, number]) => void;
   updateTimeOfDay: (dt: number) => void;
   triggerEcologyTick: () => void;
   updateMaxWaterCoverage: (val: number) => void;
@@ -264,6 +272,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   flyoverComplete: false,
   flyoverSeekToken: 0,
   savedReportPlayerPosition: null,
+  birdSightLabel: 'Your Beaver',
+  birdFlightState: 'cruise',
+  birdNextSightToken: 0,
+  birdFocusPosition: null,
   inventory: {
     sticks: 0,
     mud: 0,
@@ -342,6 +354,28 @@ export const useGameStore = create<GameState>((set, get) => ({
     flyoverComplete: false,
     gameState: 'playing',
   })),
+
+  startBirdRide: () => set((state) => ({
+    birdSightLabel: 'Your Beaver',
+    birdFlightState: 'cruise',
+    birdFocusPosition: [...state.playerPosition] as [number, number, number],
+    gameState: 'bird_ride',
+  })),
+
+  exitBirdRide: () => set({
+    birdFocusPosition: null,
+    gameState: 'playing',
+  }),
+
+  triggerNextBirdSight: () => set((state) => ({
+    birdNextSightToken: state.birdNextSightToken + 1,
+  })),
+
+  setBirdRideTelemetry: (label, flightState, focusPos) => set({
+    birdSightLabel: label,
+    birdFlightState: flightState,
+    birdFocusPosition: focusPos,
+  }),
   
   updateTimeOfDay: (dt) => set((state) => {
     // 75% Day / 25% Night mapping

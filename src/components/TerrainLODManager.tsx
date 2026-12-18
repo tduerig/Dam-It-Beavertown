@@ -214,10 +214,18 @@ function MergedTerrainRing({ minRadius, maxRadius, segments }: RingProps) {
 
   useFrame(() => {
     const state = useGameStore.getState();
-    if (state.gameState !== 'playing' && state.gameState !== 'paused' && state.gameState !== 'report') return;
+    if (
+      state.gameState !== 'playing' &&
+      state.gameState !== 'paused' &&
+      state.gameState !== 'report' &&
+      state.gameState !== 'bird_ride'
+    ) return;
 
-    const cx = Math.floor((state.playerPosition[0] + CHUNK_SIZE / 2) / CHUNK_SIZE);
-    const cz = Math.floor((state.playerPosition[2] + CHUNK_SIZE / 2) / CHUNK_SIZE);
+    const focusPos = (state.gameState === 'bird_ride' && state.birdFocusPosition)
+      ? state.birdFocusPosition
+      : state.playerPosition;
+    const cx = Math.floor((focusPos[0] + CHUNK_SIZE / 2) / CHUNK_SIZE);
+    const cz = Math.floor((focusPos[2] + CHUNK_SIZE / 2) / CHUNK_SIZE);
     const globalTerrainStamp = getGlobalStamp();
     const globalMudStamp = getMudGlobalStamp();
 

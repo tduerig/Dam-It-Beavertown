@@ -95,6 +95,9 @@ const SEA_STACK_COUNT = 16;
 const DRIFTWOOD_COUNT = 18;
 const KELP_COUNT = 28;
 
+/** Exported shoreline driftwood branch positions so the beaver can gather sticks for dams (KeyE). */
+export const coastalDriftwoodPositions: Array<[number, number, number]> = [];
+
 export function CoastalProps() {
   const stackRef = useRef<THREE.InstancedMesh>(null);
   const driftwoodRef = useRef<THREE.InstancedMesh>(null);
@@ -120,9 +123,13 @@ export function CoastalProps() {
     sGeo.boundingSphere = estuarySphere.clone();
 
     const dGeo = mergeStaticParts([
-      // Sun-bleached weathered driftwood trunk
-      { geo: new THREE.CylinderGeometry(0.16, 0.24, 3.2, 5), color: '#D6D3D1', rot: [0, 0, Math.PI / 2] },
-      { geo: new THREE.CylinderGeometry(0.08, 0.14, 1.4, 4), color: '#E7E5E4', pos: [0.6, 0.12, 0.35], rot: [0.4, 0.6, Math.PI / 2] },
+      // Slightly curved tapered weathered coastal main branch (#9a8770 warm taupe-brown)
+      { geo: new THREE.CylinderGeometry(0.15, 0.22, 1.85, 6), color: '#9a8770', pos: [-0.75, 0.14, 0.04], rot: [0.05, 0.1, Math.PI / 2 - 0.04] },
+      { geo: new THREE.CylinderGeometry(0.10, 0.15, 1.75, 6), color: '#9a8770', pos: [0.85, 0.16, -0.06], rot: [-0.04, -0.14, Math.PI / 2 + 0.05] },
+      // Forked weathered offshoot branches & knots (#7d6b56 darker weathered wood)
+      { geo: new THREE.CylinderGeometry(0.05, 0.10, 1.15, 5), color: '#7d6b56', pos: [0.45, 0.26, 0.38], rot: [0.42, 0.58, Math.PI / 2 - 0.28] },
+      { geo: new THREE.CylinderGeometry(0.04, 0.085, 0.95, 5), color: '#7d6b56', pos: [-0.52, 0.24, -0.34], rot: [-0.36, -0.64, Math.PI / 2 + 0.24] },
+      { geo: new THREE.CylinderGeometry(0.035, 0.065, 0.62, 5), color: '#7d6b56', pos: [1.32, 0.22, 0.22], rot: [0.25, 0.45, Math.PI / 2 - 0.2] },
     ]);
     dGeo.boundingSphere = estuarySphere.clone();
 
@@ -177,15 +184,18 @@ export function CoastalProps() {
     }
 
     if (driftwoodRef.current) {
+      coastalDriftwoodPositions.length = 0;
       for (let i = 0; i < DRIFTWOOD_COUNT; i++) {
         const z = 132 + rng() * 82;
         const rx = getRiverCenter(z);
         const side = i % 2 === 0 ? 1 : -1;
         const x = rx + side * (10 + rng() * 18);
         const ty = getTerrainHeight(x, z);
-        _dummy.position.set(x, Math.max(ty + 0.12, SEA_LEVEL + 0.08), z);
-        _dummy.rotation.set((rng() - 0.5) * 0.2, rng() * Math.PI * 2, (rng() - 0.5) * 0.15);
-        _dummy.scale.setScalar(0.75 + rng() * 0.6);
+        const y = Math.max(ty + 0.06, SEA_LEVEL + 0.05);
+        coastalDriftwoodPositions.push([x, y, z]);
+        _dummy.position.set(x, y, z);
+        _dummy.rotation.set((rng() - 0.5) * 0.12, rng() * Math.PI * 2, (rng() - 0.5) * 0.1);
+        _dummy.scale.setScalar(0.75 + rng() * 0.55);
         _dummy.updateMatrix();
         driftwoodRef.current.setMatrixAt(i, _dummy.matrix);
       }

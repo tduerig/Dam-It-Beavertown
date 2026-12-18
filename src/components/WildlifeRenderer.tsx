@@ -475,17 +475,20 @@ export function WildlifeRenderer() {
     const staggerTimer = setTimeout(() => {
       interval = setInterval(() => {
         const state = useGameStore.getState();
-        if (state.gameState !== 'playing' && state.gameState !== 'report') return;
+        if (state.gameState !== 'playing' && state.gameState !== 'report' && state.gameState !== 'bird_ride') return;
         if (isUpdating) return;
         isUpdating = true;
 
         try {
           wildlifeEngine.setSimQuality(state.settings.quality.simulation);
           const dt = Math.min(1.0 / wildlifeTPS, 0.05);
+          const focusPos = (state.gameState === 'bird_ride' && state.birdFocusPosition)
+            ? state.birdFocusPosition
+            : state.playerPosition;
           wildlifeEngine.tick(
-            state.playerPosition[0],
-            state.playerPosition[1],
-            state.playerPosition[2],
+            focusPos[0],
+            focusPos[1],
+            focusPos[2],
             dt
           );
           reportWildlifeTickCost(wildlifeEngine.lastTickMs);
@@ -503,12 +506,18 @@ export function WildlifeRenderer() {
 
   useFrame((state, delta) => {
     const gState = useGameStore.getState();
-    if ((gState.gameState !== 'playing' && gState.gameState !== 'report') || !state.camera || !gState.playerPosition) return;
+    if (
+      (gState.gameState !== 'playing' && gState.gameState !== 'report' && gState.gameState !== 'bird_ride') ||
+      !state.camera ||
+      !gState.playerPosition
+    ) return;
 
     const dt = Math.min(delta, 0.05);
-    const playerPos = gState.playerPosition;
-    const playerX = playerPos[0];
-    const playerZ = playerPos[2];
+    const focusPos = (gState.gameState === 'bird_ride' && gState.birdFocusPosition)
+      ? gState.birdFocusPosition
+      : gState.playerPosition;
+    const playerX = focusPos[0];
+    const playerZ = focusPos[2];
 
     // Drain wildlife events into pooled splash rings & distance-attenuated otter hop audio
     const { items: events, count: eventCount } = wildlifeEngine.getEvents();
