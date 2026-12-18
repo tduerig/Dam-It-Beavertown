@@ -51,6 +51,7 @@ export interface GraphicsConfig {
   fogNear: number;
   fogFar: number;
   useEnvironmentMap: boolean;
+  dprMax: number;
 }
 
 export const GFX_CONFIGS: Record<QualityLevel, GraphicsConfig> = {
@@ -62,6 +63,7 @@ export const GFX_CONFIGS: Record<QualityLevel, GraphicsConfig> = {
     fogNear: 20,
     fogFar: 50,
     useEnvironmentMap: false,
+    dprMax: 1.0,
   },
   medium: {
     shadowsEnabled: false,
@@ -71,6 +73,7 @@ export const GFX_CONFIGS: Record<QualityLevel, GraphicsConfig> = {
     fogNear: 25,
     fogFar: 65,
     useEnvironmentMap: false,
+    dprMax: 1.5,
   },
   high: {
     shadowsEnabled: true,
@@ -80,6 +83,7 @@ export const GFX_CONFIGS: Record<QualityLevel, GraphicsConfig> = {
     fogNear: 30,
     fogFar: 80,
     useEnvironmentMap: true,
+    dprMax: 2.0,
   },
 };
 
@@ -94,7 +98,7 @@ export interface RenderingConfig {
   minimapUpdateMs: number;
 }
 
-const RENDER_CONFIGS: Record<QualityLevel, RenderingConfig> = {
+export const RENDER_CONFIGS: Record<QualityLevel, RenderingConfig> = {
   low: {
     rainCount: 200,
     chunkViewDistance: 2,
@@ -164,8 +168,20 @@ export function createMaterial(options: THREE.MeshStandardMaterialParameters): T
 
 export function detectDefaultQuality(): QualitySettings {
   if (Platform.OS === 'web') {
+    // Allow explicit ?quality=low|medium|high URL override synchronously at module load
+    // so WATER_SIZE and createMaterial() initialize with the exact requested tier on frame 0.
+    if (typeof window !== 'undefined' && window.location?.search) {
+      try {
+        const q = new URLSearchParams(window.location.search).get('quality');
+        if (q === 'low' || q === 'medium' || q === 'high') {
+          return { simulation: q, graphics: q, rendering: q };
+        }
+      } catch {
+        // Ignore malformed URL search
+      }
+    }
+
     // Web defaults to high — desktop browsers can handle it
-    // Could refine with navigator.hardwareConcurrency / WebGL renderer string
     let level: QualityLevel = 'high';
     
     if (typeof navigator !== 'undefined') {
@@ -187,3 +203,7 @@ export function detectDefaultQuality(): QualitySettings {
     rendering: 'medium',
   };
 }
+
+// Synchronously initialize cached configs at module load so WATER_SIZE & createMaterial()
+// never fall back to stale 'high' defaults on frame 0.
+updateCachedConfigs(detectDefaultQuality());

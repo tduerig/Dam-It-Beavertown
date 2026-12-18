@@ -1,11 +1,11 @@
-import { useRef, useMemo } from 'react';
+import { useEffect, useRef, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CHUNK_SIZE, getTerrainHeight } from '../utils/terrain';
 import { useGameStore } from '../store';
 import { isChunkTerrainDirty, getGlobalStamp, hasAnyOffsets, getInterpolatedOffset } from '../utils/terrainOffsets';
 import { getMudLevel, isMudChunkDirty, getMudGlobalStamp } from '../utils/mudEngine';
-import { getRenderConfig, createMaterial } from '../utils/qualityTier';
+import { getRenderConfig, RENDER_CONFIGS, createMaterial } from '../utils/qualityTier';
 
 // Hoisted objects
 const _color = new THREE.Color();
@@ -212,6 +212,20 @@ function MergedTerrainRing({ minRadius, maxRadius, segments }: RingProps) {
     return geo;
   }, [positions, colors, normals, indices]);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      queueMicrotask(() => {
+        if (!mountedRef.current) {
+          geometry.dispose();
+          terrainMaterial.dispose();
+        }
+      });
+    };
+  }, [geometry, terrainMaterial]);
+
   useFrame(() => {
     const state = useGameStore.getState();
     if (
@@ -351,16 +365,19 @@ function MergedTerrainRing({ minRadius, maxRadius, segments }: RingProps) {
 }
 
 export function TerrainLODManager() {
-  const viewDistance = getRenderConfig().chunkViewDistance;
+  const renderQuality = useGameStore(state => state.settings.quality.rendering);
+  const viewDistance = RENDER_CONFIGS[renderQuality]?.chunkViewDistance ?? getRenderConfig().chunkViewDistance;
+  const ring0Segs = renderQuality === 'low' ? 24 : 40;
+  const ring1Segs = renderQuality === 'low' ? 12 : 20;
 
   return (
     <group>
-      <MergedTerrainRing minRadius={0} maxRadius={1} segments={40} />
+      <MergedTerrainRing key={`r0_${ring0Segs}`} minRadius={0} maxRadius={1} segments={ring0Segs} />
       {viewDistance >= 2 && (
-        <MergedTerrainRing minRadius={2} maxRadius={2} segments={20} />
+        <MergedTerrainRing key={`r1_${ring1Segs}`} minRadius={2} maxRadius={2} segments={ring1Segs} />
       )}
       {viewDistance >= 3 && (
-        <MergedTerrainRing minRadius={3} maxRadius={viewDistance} segments={10} />
+        <MergedTerrainRing key={`r2_${viewDistance}`} minRadius={3} maxRadius={viewDistance} segments={10} />
       )}
     </group>
   );

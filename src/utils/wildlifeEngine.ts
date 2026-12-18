@@ -33,9 +33,17 @@ export type OrcaState = 'cruise' | 'breach';
 export type FishState = 'school' | 'dart' | 'flee' | 'jump' | 'stranded';
 export type FrogState = 'rest' | 'croak' | 'leap';
 export type TurtleState = 'paddle' | 'bask';
-export type OtterState = 'frolic' | 'hunt' | 'eat' | 'hop';
+export type OtterState = 'frolic' | 'hunt' | 'eat' | 'hop' | 'slide';
 export type GullState = 'glide' | 'swoop';
 export type SealState = 'bask' | 'swim';
+export type GoatState = 'graze' | 'hop_ledge';
+export type DipperState = 'bob' | 'dive';
+export type SalmonState = 'migrate' | 'leap' | 'blocked';
+export type HeronState = 'wade' | 'stalk' | 'strike';
+export type DuckState = 'glide' | 'dabble' | 'scatter';
+export type EagleState = 'soar' | 'stoop';
+export type WoodpeckerState = 'drum' | 'flit';
+export type InsectState = 'dragonfly' | 'firefly';
 
 export interface WildlifeEntity {
   active: boolean;
@@ -70,7 +78,7 @@ export interface WildlifeEntity {
   /** Hydrodynamic food-web scalars (zero-GC pre-allocated) */
   energy: number;
   age: number;
-  /** 0 = fry / pup, 1 = juvenile, 2 = adult */
+  /** 0 = fry / pup / duckling / dragonfly, 1 = juvenile / firefly, 2 = adult */
   stage: number;
   /** Steering commitment & stranding timers (zero-GC pre-allocated) */
   turnBias: number;
@@ -90,17 +98,33 @@ export interface WildlifeTelemetry {
   orca: number;
   gull: number;
   seal: number;
+  goat: number;
+  dipper: number;
+  salmon: number;
+  heron: number;
+  duck: number;
+  eagle: number;
+  woodpecker: number;
+  insect: number;
   fishEaten: number;
   frogsEaten: number;
   otterHops: number;
+  otterSlides: number;
   fishSpawned: number;
   fishWashedOut: number;
+  salmonDamLeaps: number;
+  salmonBlocked: number;
+  bearSalmonCaught: number;
+  heronStrikes: number;
+  eagleStoops: number;
+  frogInsectSnaps: number;
   avgOtterEnergy: number;
   wetlandMaturity: number;
+  waterClarity: number;
 }
 
 export interface WildlifeEvent {
-  type: 'otter_hop' | 'orca_breach' | 'frog_leap' | 'splash';
+  type: 'otter_hop' | 'orca_breach' | 'frog_leap' | 'salmon_leap' | 'eagle_stoop' | 'splash';
   x: number;
   y: number;
   z: number;
@@ -216,6 +240,8 @@ function sanitizeEntity(e: WildlifeEntity) {
 }
 
 const MAX_CACHED_LILIES = 512;
+const MAX_CACHED_CATTAILS = 256;
+const MAX_CACHED_TREES = 256;
 const MAX_EVENTS = 32;
 const GRAVITY = 18.0;
 const FAR_ZONE_SLEEP_DIST_SQ = 120 * 120; // 14,400 m²
@@ -231,10 +257,22 @@ export class WildlifeEngine {
   readonly otters: WildlifeEntity[];
   readonly gulls: WildlifeEntity[];
   readonly seals: WildlifeEntity[];
+  readonly goats: WildlifeEntity[];
+  readonly dippers: WildlifeEntity[];
+  readonly salmon: WildlifeEntity[];
+  readonly herons: WildlifeEntity[];
+  readonly ducks: WildlifeEntity[];
+  readonly eagles: WildlifeEntity[];
+  readonly woodpeckers: WildlifeEntity[];
+  readonly insects: WildlifeEntity[];
 
-  // Flat pre-allocated lilypad coordinate cache [x0, y0, z0, x1, y1, z1, ...]
+  // Flat pre-allocated flora coordinate caches [x0, y0, z0, ...] (zero per-tick allocations)
   private readonly lilyCoords = new Float32Array(MAX_CACHED_LILIES * 3);
   private lilyCount = 0;
+  private readonly cattailCoords = new Float32Array(MAX_CACHED_CATTAILS * 3);
+  private cattailCount = 0;
+  private readonly treeCoords = new Float32Array(MAX_CACHED_TREES * 3);
+  private treeCount = 0;
   private lilyRefreshTimer = 0;
 
   // Pre-allocated event ring buffer (zero GC per tick)
@@ -247,6 +285,7 @@ export class WildlifeEngine {
   private initialized = false;
   private simQuality: QualityLevel = 'high';
   private simTime = 0;
+  private timeOfDay = 0.25;
   private tickCount = 0;
 
   // Telemetry & stats (read-only by tests / overlays)
@@ -258,8 +297,15 @@ export class WildlifeEngine {
   fishSpawnedCount = 0;
   fishWashedOutCount = 0;
   otterHopCount = 0;
+  otterSlidesCount = 0;
   orcaBreachCount = 0;
   frogLeapCount = 0;
+  salmonDamLeapsCount = 0;
+  salmonBlockedCount = 0;
+  bearSalmonCaughtCount = 0;
+  heronStrikesCount = 0;
+  eagleStoopsCount = 0;
+  frogInsectSnapsCount = 0;
   private cachedAdultFishCount = 0;
   private cachedActiveFishCount = 0;
   private otterRecolonizeTimer = 0;
@@ -274,13 +320,29 @@ export class WildlifeEngine {
     orca: 0,
     gull: 0,
     seal: 0,
+    goat: 0,
+    dipper: 0,
+    salmon: 0,
+    heron: 0,
+    duck: 0,
+    eagle: 0,
+    woodpecker: 0,
+    insect: 0,
     fishEaten: 0,
     frogsEaten: 0,
     otterHops: 0,
+    otterSlides: 0,
     fishSpawned: 0,
     fishWashedOut: 0,
+    salmonDamLeaps: 0,
+    salmonBlocked: 0,
+    bearSalmonCaught: 0,
+    heronStrikes: 0,
+    eagleStoops: 0,
+    frogInsectSnaps: 0,
     avgOtterEnergy: 0,
     wetlandMaturity: 0,
+    waterClarity: 0,
   };
 
   constructor(worldQuery: WildlifeWorldQuery = DEFAULT_WORLD_QUERY) {
@@ -293,6 +355,14 @@ export class WildlifeEngine {
     this.otters = Array.from({ length: WILDLIFE_POOL_CAPS.otter }, createEmptyEntity);
     this.gulls = Array.from({ length: WILDLIFE_POOL_CAPS.gull }, createEmptyEntity);
     this.seals = Array.from({ length: WILDLIFE_POOL_CAPS.seal }, createEmptyEntity);
+    this.goats = Array.from({ length: WILDLIFE_POOL_CAPS.goat }, createEmptyEntity);
+    this.dippers = Array.from({ length: WILDLIFE_POOL_CAPS.dipper }, createEmptyEntity);
+    this.salmon = Array.from({ length: WILDLIFE_POOL_CAPS.salmon }, createEmptyEntity);
+    this.herons = Array.from({ length: WILDLIFE_POOL_CAPS.heron }, createEmptyEntity);
+    this.ducks = Array.from({ length: WILDLIFE_POOL_CAPS.duck }, createEmptyEntity);
+    this.eagles = Array.from({ length: WILDLIFE_POOL_CAPS.eagle }, createEmptyEntity);
+    this.woodpeckers = Array.from({ length: WILDLIFE_POOL_CAPS.woodpecker }, createEmptyEntity);
+    this.insects = Array.from({ length: WILDLIFE_POOL_CAPS.insect }, createEmptyEntity);
     this.eventBuffer = Array.from({ length: MAX_EVENTS }, () => ({
       type: 'splash',
       x: 0,
@@ -311,12 +381,22 @@ export class WildlifeEngine {
     this.simQuality = quality;
   }
 
+  setTimeOfDay(tod: number) {
+    this.timeOfDay = Number.isFinite(tod) ? ((tod % 1) + 1) % 1 : 0.25;
+  }
+
+  isDuskOrNight(): boolean {
+    return this.timeOfDay >= 0.72 || this.timeOfDay < 0.04;
+  }
+
   reset(seed = 133742) {
     this.rng = createRng(seed);
     this.initialized = false;
     this.simTime = 0;
     this.tickCount = 0;
     this.lilyCount = 0;
+    this.cattailCount = 0;
+    this.treeCount = 0;
     this.lilyRefreshTimer = 0;
     this.eventCount = 0;
     this.fishEatenCount = 0;
@@ -325,12 +405,36 @@ export class WildlifeEngine {
     this.fishSpawnedCount = 0;
     this.fishWashedOutCount = 0;
     this.otterHopCount = 0;
+    this.otterSlidesCount = 0;
     this.orcaBreachCount = 0;
     this.frogLeapCount = 0;
+    this.salmonDamLeapsCount = 0;
+    this.salmonBlockedCount = 0;
+    this.bearSalmonCaughtCount = 0;
+    this.heronStrikesCount = 0;
+    this.eagleStoopsCount = 0;
+    this.frogInsectSnapsCount = 0;
     this.cachedAdultFishCount = 0;
     this.cachedActiveFishCount = 0;
     this.otterRecolonizeTimer = 0;
-    const pools = [this.bears, this.orcas, this.fish, this.frogs, this.turtles, this.otters, this.gulls, this.seals];
+    const pools = [
+      this.bears,
+      this.orcas,
+      this.fish,
+      this.frogs,
+      this.turtles,
+      this.otters,
+      this.gulls,
+      this.seals,
+      this.goats,
+      this.dippers,
+      this.salmon,
+      this.herons,
+      this.ducks,
+      this.eagles,
+      this.woodpeckers,
+      this.insects,
+    ];
     for (let p = 0; p < pools.length; p++) {
       const arr = pools[p];
       for (let i = 0; i < arr.length; i++) {
@@ -369,10 +473,42 @@ export class WildlifeEngine {
     for (let i = 0; i < this.gulls.length; i++) if (this.gulls[i].active) gull++;
     let seal = 0;
     for (let i = 0; i < this.seals.length; i++) if (this.seals[i].active) seal++;
+    let goat = 0;
+    for (let i = 0; i < this.goats.length; i++) if (this.goats[i].active) goat++;
+    let dipper = 0;
+    for (let i = 0; i < this.dippers.length; i++) if (this.dippers[i].active) dipper++;
+    let salmon = 0, salmonBlocked = 0;
+    for (let i = 0; i < this.salmon.length; i++) {
+      const s = this.salmon[i];
+      if (!s.active) continue;
+      salmon++;
+      if (s.state === 'blocked') salmonBlocked++;
+    }
+    let heron = 0;
+    for (let i = 0; i < this.herons.length; i++) if (this.herons[i].active) heron++;
+    let duck = 0;
+    for (let i = 0; i < this.ducks.length; i++) if (this.ducks[i].active) duck++;
+    let eagle = 0;
+    for (let i = 0; i < this.eagles.length; i++) if (this.eagles[i].active) eagle++;
+    let woodpecker = 0;
+    for (let i = 0; i < this.woodpeckers.length; i++) if (this.woodpeckers[i].active) woodpecker++;
+    let insect = 0;
+    for (let i = 0; i < this.insects.length; i++) if (this.insects[i].active) insect++;
 
     const avgOtterEnergy = otter > 0 ? Math.round((otterEnergySum / otter) * 100) / 100 : 0;
-    const rawMaturity = fishAdult * 1.4 + fishFry * 0.6 + frog * 1.8 + turtle * 2.5 + otter * 3.5 * Math.max(0.2, avgOtterEnergy);
+    const rawMaturity =
+      fishAdult * 1.2 +
+      fishFry * 0.8 +
+      frog * 1.6 +
+      turtle * 2.4 +
+      duck * 1.4 +
+      heron * 2.8 +
+      otter * 3.2 * Math.max(0.25, avgOtterEnergy);
     const wetlandMaturity = Math.round(clamp(rawMaturity, 0, 100));
+    // Benthic mussel/crayfish filtration proxy: rises with calm wetland maturity & aquatic vegetation
+    const waterClarity = Math.round(
+      clamp(35 + wetlandMaturity * 0.45 + Math.min(20, (this.lilyCount + this.cattailCount) * 0.6), 0, 100)
+    );
 
     const snap = this.telemetrySnapshot;
     snap.fish = fish;
@@ -385,13 +521,29 @@ export class WildlifeEngine {
     snap.orca = orca;
     snap.gull = gull;
     snap.seal = seal;
+    snap.goat = goat;
+    snap.dipper = dipper;
+    snap.salmon = salmon;
+    snap.heron = heron;
+    snap.duck = duck;
+    snap.eagle = eagle;
+    snap.woodpecker = woodpecker;
+    snap.insect = insect;
     snap.fishEaten = this.fishEatenCount;
     snap.frogsEaten = this.frogsEatenCount;
     snap.otterHops = this.otterHopCount;
+    snap.otterSlides = this.otterSlidesCount;
     snap.fishSpawned = this.fishSpawnedCount;
     snap.fishWashedOut = this.fishWashedOutCount;
+    snap.salmonDamLeaps = this.salmonDamLeapsCount;
+    snap.salmonBlocked = salmonBlocked;
+    snap.bearSalmonCaught = this.bearSalmonCaughtCount;
+    snap.heronStrikes = this.heronStrikesCount;
+    snap.eagleStoops = this.eagleStoopsCount;
+    snap.frogInsectSnaps = this.frogInsectSnapsCount;
     snap.avgOtterEnergy = avgOtterEnergy;
     snap.wetlandMaturity = wetlandMaturity;
+    snap.waterClarity = waterClarity;
     return snap;
   }
 
@@ -472,24 +624,40 @@ export class WildlifeEngine {
     return bankH - 0.35;
   }
 
-  /** Refresh cached lilypad positions into flat Float32Array (zero heap churn). */
+  /** Refresh cached lilypad, cattail, and tree positions into flat Float32Arrays (zero heap churn). */
   refreshLilyCache() {
-    let count = 0;
+    let lCount = 0;
+    let cCount = 0;
+    let tCount = 0;
     const chunks = this.world.getAllFloraChunks();
-    for (let c = 0; c < chunks.length && count < MAX_CACHED_LILIES; c++) {
+    for (let c = 0; c < chunks.length; c++) {
       const items = chunks[c];
-      for (let i = 0; i < items.length && count < MAX_CACHED_LILIES; i++) {
+      for (let i = 0; i < items.length; i++) {
         const item = items[i];
-        if (item.type === 'lily') {
-          const base = count * 3;
+        if (item.type === 'lily' && lCount < MAX_CACHED_LILIES) {
+          const base = lCount * 3;
           this.lilyCoords[base] = item.position[0];
           this.lilyCoords[base + 1] = item.position[1];
           this.lilyCoords[base + 2] = item.position[2];
-          count++;
+          lCount++;
+        } else if (item.type === 'cattail' && cCount < MAX_CACHED_CATTAILS) {
+          const base = cCount * 3;
+          this.cattailCoords[base] = item.position[0];
+          this.cattailCoords[base + 1] = item.position[1];
+          this.cattailCoords[base + 2] = item.position[2];
+          cCount++;
+        } else if ((item.type === 'big' || item.type === 'small') && tCount < MAX_CACHED_TREES) {
+          const base = tCount * 3;
+          this.treeCoords[base] = item.position[0];
+          this.treeCoords[base + 1] = item.position[1];
+          this.treeCoords[base + 2] = item.position[2];
+          tCount++;
         }
       }
     }
-    this.lilyCount = count;
+    this.lilyCount = lCount;
+    this.cattailCount = cCount;
+    this.treeCount = tCount;
   }
 
   getCachedLilyCount(): number {
@@ -502,9 +670,14 @@ export class WildlifeEngine {
     this.initialized = true;
     this.refreshLilyCache();
     this.spawnInitialBears();
+    this.spawnInitialGoats();
+    this.spawnInitialDippers();
     this.spawnInitialOrcas();
     this.spawnInitialGulls();
     this.spawnInitialSeals();
+    this.spawnInitialSalmon();
+    this.spawnInitialEagles();
+    this.spawnInitialWoodpeckers();
     this.spawnInitialOtters(playerX, playerZ);
     this.spawnInitialFish(playerX, playerZ);
     this.spawnInitialPondLife(playerX, playerZ);
@@ -907,7 +1080,25 @@ export class WildlifeEngine {
     // Nursery fish spawning: mature adults (stage === 2) in calm sheltered water spawn fry (stage = 0)
     const fishCap = getSpeciesCap('fish', this.simQuality);
     let activeFish = 0;
-    for (let i = 0; i < fishCap; i++) if (this.fish[i].active) activeFish++;
+    let activeFry = 0;
+    let oldestAdultIdx = -1;
+    let oldestAdultAge = -1;
+    for (let i = 0; i < fishCap; i++) {
+      const f = this.fish[i];
+      if (!f.active) continue;
+      activeFish++;
+      if (f.stage === 0) activeFry++;
+      else if (f.stage >= 2 && f.age > oldestAdultAge) {
+        oldestAdultAge = f.age;
+        oldestAdultIdx = i;
+      }
+    }
+
+    // Gentle nursery turnover at cap: keep mixed-age fry visibly present in thriving lilypad ponds
+    if (activeFish >= fishCap && activeFry === 0 && this.lilyCount >= 2 && oldestAdultIdx >= 0 && oldestAdultAge > 45) {
+      this.fish[oldestAdultIdx].active = false;
+      activeFish--;
+    }
 
     if (activeFish < fishCap) {
       const rw = this.world.getRiverWidth();
@@ -925,8 +1116,12 @@ export class WildlifeEngine {
 
         for (let s = 0; s < fishCap; s++) {
           if (!this.fish[s].active) {
-            const fx = adult.x + (this.rng() - 0.5) * 2.4;
-            const fz = clamp(adult.z + (this.rng() - 0.5) * 2.4, -72, 134);
+            let fx = adult.x + (this.rng() - 0.5) * 2.4;
+            let fz = clamp(adult.z + (this.rng() - 0.5) * 2.4, -72, 134);
+            if (this.world.getWaterDepth(fx, fz) < POND_HYDROLOGY.fishMinDepth) {
+              fx = adult.x;
+              fz = adult.z;
+            }
             this.spawnOneFish(s, playerZ, rw, 0, fx, fz);
             this.fishSpawnedCount++;
             activeFish++;
@@ -948,6 +1143,9 @@ export class WildlifeEngine {
         }
       }
     }
+
+    // Populate wetland-dependent species (herons on cattails, duck families & insects on calm lily ponds)
+    this.tryPopulateWetlandCast(playerZ, initialBurst);
   }
 
   /**
@@ -965,7 +1163,7 @@ export class WildlifeEngine {
 
     this.ensureInitialized(px, pz);
 
-    // Periodically refresh lilypad cache & pond population (every 1.5s)
+    // Periodically refresh flora caches & pond population (every 1.5s)
     this.lilyRefreshTimer += dt;
     if (this.lilyRefreshTimer >= 1.5) {
       this.lilyRefreshTimer = 0;
@@ -974,13 +1172,21 @@ export class WildlifeEngine {
     }
 
     this.tickBears(dt, px, pz);
+    this.tickGoats(dt, px, pz);
+    this.tickDippers(dt, px, pz);
     this.tickOrcas(dt, px, pz);
     this.tickGulls(dt, px, pz);
     this.tickSeals(dt, px, pz);
+    this.tickSalmon(dt, px, pz);
     this.tickFish(dt, px, pz);
     this.tickFrogs(dt, px, pz);
     this.tickTurtles(dt);
     this.tickOtters(dt, px, pz);
+    this.tickHerons(dt, px, pz);
+    this.tickDucks(dt, px, pz);
+    this.tickEagles(dt, px, pz);
+    this.tickWoodpeckers(dt, px, pz);
+    this.tickInsects(dt, px, pz);
 
     this.renderStamp++;
     if (typeof performance !== 'undefined') {
@@ -1893,13 +2099,13 @@ export class WildlifeEngine {
           e.stateTimer = 7.0 + this.rng() * 6.0;
           const rw = this.world.getRiverWidth();
           let found = false;
-          for (let attempt = 0; attempt < 6; attempt++) {
+          for (let attempt = 0; attempt < 8; attempt++) {
             let cx: number;
             let cz: number;
             if (this.lilyCount > 0 && attempt < 3) {
               const li = Math.floor(this.rng() * this.lilyCount) * 3;
-              cx = this.lilyCoords[li] + (this.rng() - 0.5) * 8.0;
-              cz = clamp(this.lilyCoords[li + 2] + (this.rng() - 0.5) * 8.0, minZ, maxZ);
+              cx = this.lilyCoords[li] + (this.rng() - 0.5) * 10.0;
+              cz = clamp(this.lilyCoords[li + 2] + (this.rng() - 0.5) * 10.0, minZ, maxZ);
             } else {
               const ang = this.rng() * Math.PI * 2;
               const rad = 6.0 + this.rng() * 14.0;
@@ -1910,7 +2116,20 @@ export class WildlifeEngine {
             const cd = this.world.getWaterDepth(cx, cz);
             const cs = this.world.getWaterSpeedSq(cx, cz);
             const dFromSelfSq = (cx - e.x) * (cx - e.x) + (cz - e.z) * (cz - e.z);
-            if (cd >= POND_HYDROLOGY.calmDepthMin && cs < 2.25 && dFromSelfSq >= 25) {
+            if (cd < POND_HYDROLOGY.calmDepthMin || cs >= 2.25 || dFromSelfSq < 25) continue;
+
+            // Avoid picking the same waypoint as another turtle (prevents CONGA_LINE trails)
+            let overlapsOtherTarget = false;
+            for (let j = 0; j < cap; j++) {
+              if (j === i || !this.turtles[j].active) continue;
+              const otdx = cx - this.turtles[j].targetX;
+              const otdz = cz - this.turtles[j].targetZ;
+              if (otdx * otdx + otdz * otdz < 20.25) { // 4.5m target clearance
+                overlapsOtherTarget = true;
+                break;
+              }
+            }
+            if (!overlapsOtherTarget) {
               e.targetX = cx;
               e.targetZ = cz;
               found = true;
@@ -1918,9 +2137,9 @@ export class WildlifeEngine {
             }
           }
           if (!found) {
-            const ang = this.rng() * Math.PI * 2;
-            e.targetX = e.x + Math.sin(ang) * 7.0;
-            e.targetZ = clamp(e.z + Math.cos(ang) * 7.0, minZ, maxZ);
+            const ang = (i * 1.15) + this.rng() * Math.PI * 2;
+            e.targetX = e.x + Math.sin(ang) * 7.5;
+            e.targetZ = clamp(e.z + Math.cos(ang) * 7.5, minZ, maxZ);
           }
         }
       }
@@ -1929,7 +2148,7 @@ export class WildlifeEngine {
       const terrainY = this.world.getTerrainHeight(e.x, e.z);
 
       if (e.state === 'paddle') {
-        // Turtle-to-turtle separation (2.2m) so turtles spread across the full pond
+        // Strong turtle-to-turtle separation (3.4m) + lateral swirl so turtles never conga-line
         let sepX = 0;
         let sepZ = 0;
         for (let j = 0; j < cap; j++) {
@@ -1939,16 +2158,18 @@ export class WildlifeEngine {
           const sx = e.x - other.x;
           const sz = e.z - other.z;
           const sSq = sx * sx + sz * sz;
-          if (sSq < 4.84 && sSq > 0.0001) {
+          if (sSq < 11.56 && sSq > 0.0001) { // 3.4m radius
             const d = Math.sqrt(sSq);
-            const push = (2.2 - d) / d;
-            sepX += sx * push;
-            sepZ += sz * push;
+            const push = ((3.4 - d) / d) * 1.8;
+            // Add slight tangential offset so head-on/trailing pairs peel apart laterally
+            const side = i % 2 === 0 ? 0.35 : -0.35;
+            sepX += (sx - sz * side) * push;
+            sepZ += (sz + sx * side) * push;
           }
         }
 
-        const dx = (e.targetX - e.x) + sepX * 3.0;
-        const dz = (e.targetZ - e.z) + sepZ * 3.0;
+        const dx = (e.targetX - e.x) + sepX * 3.5;
+        const dz = (e.targetZ - e.z) + sepZ * 3.5;
         const desiredYaw = Math.atan2(dx, dz);
         // Smooth lazy curving turn rate
         e.yaw = lerpAngle(e.yaw, desiredYaw, dt * 1.8);
@@ -2012,8 +2233,8 @@ export class WildlifeEngine {
         if (e.scale >= 0.92) e.stage = 2;
       }
 
-      // Energy drain (faster when hopping) & starvation emigration
-      e.energy -= dt * (e.state === 'hop' ? 0.022 : 0.010);
+      // Balanced energy drain so healthy beaver ponds sustain a thriving pod of 4-7 otters
+      e.energy -= dt * (e.state === 'hop' ? 0.012 : 0.0055);
       if (e.energy <= 0.02) {
         e.active = false;
         activeOtters--;
@@ -2024,7 +2245,33 @@ export class WildlifeEngine {
       const terrainY = this.world.getTerrainHeight(e.x, e.z);
       const surfaceY = Math.max(terrainY + 0.28, waterY);
 
-      if (e.state === 'hop') {
+      if (e.state === 'slide') {
+        // Playful mud-bank belly slide down wet riverbank into the deeper channel (strictly wet >= 0.22m)
+        const slideSpd = SPECIES_CONFIGS.otter.baseSpeed * 1.35;
+        const riverX = this.world.getRiverCenter(e.z);
+        const dirToRiver = Math.sign(riverX - e.x) || 1;
+        e.vx = dirToRiver * slideSpd * 0.85;
+        e.vz = slideSpd * 0.45;
+        const sx = e.x + e.vx * dt;
+        const sz = clamp(e.z + e.vz * dt, minZ, maxZ);
+        if (this.world.getWaterDepth(sx, sz) >= 0.22) {
+          e.x = sx;
+          e.z = sz;
+        } else {
+          e.stateTimer = 0;
+        }
+        e.y = Math.max(this.world.getTerrainHeight(e.x, e.z) + 0.16, this.getLiveWaterHeight(e.x, e.z));
+        e.yaw = lerpAngle(e.yaw, Math.atan2(e.vx, e.vz), dt * 8.0);
+        e.pitch = 0.28; // Nose-down belly slide tilt
+        e.roll = Math.sin(e.phase * 1.8) * 0.25;
+
+        if (e.stateTimer <= 0 || this.world.getWaterDepth(e.x, e.z) >= 0.85) {
+          e.state = 'frolic';
+          e.stateTimer = 2.0 + this.rng() * 2.5;
+          e.cooldown = 4.5 + this.rng() * 4.0;
+          this.emitWaterSplash('splash', e.x, e.z, 0.85, 0.05);
+        }
+      } else if (e.state === 'hop') {
         // Parabolic playful river hop (inspired by Beaver.tsx dolphin hop)
         e.vy -= GRAVITY * dt;
         e.x += e.vx * dt;
@@ -2077,10 +2324,10 @@ export class WildlifeEngine {
             prey.active = false;
             if (isFrogTarget) {
               this.frogsEatenCount++;
-              e.energy = Math.min(1.0, e.energy + 0.22);
+              e.energy = Math.min(1.0, e.energy + 0.26);
             } else {
               this.fishEatenCount++;
-              e.energy = Math.min(1.0, e.energy + 0.38);
+              e.energy = Math.min(1.0, e.energy + 0.42);
             }
             e.targetIdx = -1;
             e.state = 'eat';
@@ -2191,6 +2438,7 @@ export class WildlifeEngine {
           e.z = nextZ;
         } else {
           // Commit to the deeper turn side (or toward river center) for 0.65-0.95s
+          // to prevent high-frequency twitching while deflecting cleanly off dry dam walls.
           if (e.turnCommitTimer <= 0 || e.turnBias === 0) {
             const leftYaw = e.yaw + 0.85;
             const rightYaw = e.yaw - 0.85;
@@ -2200,7 +2448,7 @@ export class WildlifeEngine {
               e.turnBias = dLeft > dRight ? 1 : -1;
             } else {
               const rx = this.world.getRiverCenter(e.z);
-              const cross = fDirZ * (rx - e.x) - fDirX * 0;
+              const cross = fDirZ * (rx - e.x);
               e.turnBias = cross >= 0 ? 1 : -1;
             }
             e.turnCommitTimer = 0.65 + this.rng() * 0.30;
@@ -2209,23 +2457,23 @@ export class WildlifeEngine {
           e.yaw += e.turnBias * maxYawStep;
           const tDirX = Math.sin(e.yaw);
           const tDirZ = Math.cos(e.yaw);
-          const safeX = e.x + tDirX * cruiseSpd * 0.55 * dt;
-          const safeZ = clamp(e.z + tDirZ * cruiseSpd * 0.55 * dt, minZ, maxZ);
-          if (this.world.getWaterDepth(safeX, safeZ) >= 0.18) {
+          const safeX = e.x + tDirX * cruiseSpd * 0.65 * dt;
+          const safeZ = clamp(e.z + tDirZ * cruiseSpd * 0.65 * dt, minZ, maxZ);
+          if (this.world.getWaterDepth(safeX, safeZ) >= 0.16) {
             e.x = safeX;
             e.z = safeZ;
           }
-          // Re-pick a wet waypoint on next tick once turned away
-          e.targetX = e.x;
-          e.targetZ = e.z;
+          // Pick an immediate deflected target away from the dam/bank so otter never stalls
+          e.targetX = e.x + tDirX * 10.0;
+          e.targetZ = clamp(e.z + tDirZ * 10.0, minZ, maxZ);
         }
 
         e.y += (surfaceY + Math.sin(e.phase) * 0.08 - e.y) * Math.min(1, dt * 7.0);
         e.pitch = Math.sin(e.phase * 0.8) * 0.08;
         e.roll = Math.sin(e.phase * 1.1) * 0.18;
 
-        // Well-fed otters (energy > 0.78) recruit a pup into an inactive slot up to cap
-        if (e.energy > 0.78 && e.cooldown <= 0 && activeOtters < cap) {
+        // Well-fed otters (energy > 0.75) recruit a pup into an inactive slot up to cap
+        if (e.energy > 0.75 && e.cooldown <= 0 && activeOtters < cap) {
           for (let p = 0; p < cap; p++) {
             if (!this.otters[p].active) {
               this.spawnOtterSlot(p, e.z);
@@ -2237,8 +2485,8 @@ export class WildlifeEngine {
               pup.groupId = e.groupId;
               pup.scale = 0.72;
               pup.stage = 0;
-              pup.energy = 0.65;
-              e.energy -= 0.22;
+              pup.energy = 0.72;
+              e.energy -= 0.18;
               e.cooldown = 12.0;
               activeOtters++;
               break;
@@ -2246,8 +2494,8 @@ export class WildlifeEngine {
           }
         }
 
-        // Hungry (energy < 0.35) prioritizes focused hunting; otherwise mix hunting & joyful hops
-        const isHungry = e.energy < 0.35;
+        // Hungry (energy < 0.42) prioritizes focused hunting; otherwise mix hunting, belly slides & joyful hops
+        const isHungry = e.energy < 0.42;
         if (e.stateTimer <= 0 || isHungry) {
           let nearestFish = -1;
           let nearestFishDistSq = isHungry ? 484 : 324; // 22m when hungry, 18m casual
@@ -2289,6 +2537,17 @@ export class WildlifeEngine {
             } else {
               e.stateTimer = 1.5;
             }
+          } else if (
+            e.cooldown <= 0 &&
+            e.energy > 0.5 &&
+            this.world.getWaterDepth(e.x, e.z) <= 0.75 &&
+            Math.abs(e.x - this.world.getRiverCenter(e.z)) > rw * 0.55 &&
+            this.rng() < 0.35
+          ) {
+            // Playful mud-bank belly slide into the river!
+            e.state = 'slide';
+            e.stateTimer = 0.85 + this.rng() * 0.45;
+            this.otterSlidesCount++;
           } else if (e.cooldown <= 0 && e.energy > 0.45) {
             // Launch joyful river hop!
             e.state = 'hop';
@@ -2478,6 +2737,960 @@ export class WildlifeEngine {
         e.y += (surfTargetY - e.y) * Math.min(1, stepDt * 5.0);
         e.pitch = -Math.cos(e.phase * 1.1) * 0.1;
         e.roll = Math.sin(e.phase * 0.9) * 0.12;
+      }
+
+      sanitizeEntity(e);
+    }
+  }
+
+  // ── 9. Wetland Cast Spawner (Herons on Cattails, Duck Families, Insects) ─
+  private tryPopulateWetlandCast(_playerZ: number, initialBurst: boolean) {
+    // 1. Great Blue Herons: tie to cattail marsh fringes (or shallow calm lily edges)
+    const heronCap = getSpeciesCap('heron', this.simQuality);
+    let activeHerons = 0;
+    for (let i = 0; i < heronCap; i++) if (this.herons[i].active) activeHerons++;
+    const targetHerons = this.cattailCount > 0
+      ? Math.min(heronCap, Math.max(1, Math.ceil(this.cattailCount * 0.25)))
+      : (this.lilyCount >= 4 ? 1 : 0);
+
+    if (activeHerons < targetHerons) {
+      const toSpawn = initialBurst ? targetHerons - activeHerons : 1;
+      let spawned = 0;
+      for (let i = 0; i < heronCap && spawned < toSpawn; i++) {
+        if (this.herons[i].active) continue;
+        let hx: number;
+        let hz: number;
+        if (this.cattailCount > 0) {
+          const ci = Math.floor(this.rng() * this.cattailCount) * 3;
+          hx = this.cattailCoords[ci] + (this.rng() - 0.5) * 2.5;
+          hz = clamp(this.cattailCoords[ci + 2] + (this.rng() - 0.5) * 2.5, -62, 128);
+        } else if (this.lilyCount > 0) {
+          const li = Math.floor(this.rng() * this.lilyCount) * 3;
+          hx = this.lilyCoords[li] + (this.rng() - 0.5) * 3.0;
+          hz = clamp(this.lilyCoords[li + 2] + (this.rng() - 0.5) * 3.0, -62, 128);
+        } else {
+          continue;
+        }
+        const e = this.herons[i];
+        e.active = true;
+        e.x = hx;
+        e.z = hz;
+        e.y = Math.max(this.world.getTerrainHeight(hx, hz), this.getLiveWaterHeight(hx, hz) - 0.35);
+        e.homeX = hx;
+        e.homeZ = hz;
+        e.targetX = hx;
+        e.targetZ = hz;
+        e.vx = 0;
+        e.vy = 0;
+        e.vz = 0;
+        e.yaw = this.rng() * Math.PI * 2;
+        e.pitch = 0;
+        e.roll = 0;
+        e.phase = this.rng() * Math.PI * 2;
+        e.scale = 0.92 + this.rng() * 0.16;
+        e.state = 'stalk';
+        e.stateTimer = 3 + this.rng() * 4;
+        e.cooldown = 1.5;
+        spawned++;
+      }
+    }
+
+    // 2. Mallard Duck Families (mother stage=2 + ducklings stage=0) in calm lily ponds
+    const duckCap = getSpeciesCap('duck', this.simQuality);
+    let activeDucks = 0;
+    for (let i = 0; i < duckCap; i++) if (this.ducks[i].active) activeDucks++;
+    const targetDucks = this.lilyCount >= 2
+      ? Math.min(duckCap, Math.max(3, Math.min(duckCap, Math.ceil(this.lilyCount * 0.65))))
+      : 0;
+
+    if (activeDucks < targetDucks && this.lilyCount > 0) {
+      const toSpawn = initialBurst ? Math.min(4, targetDucks - activeDucks) : 1;
+      let spawned = 0;
+      for (let i = 0; i < duckCap && spawned < toSpawn; i++) {
+        if (this.ducks[i].active) continue;
+        const li = Math.floor(this.rng() * this.lilyCount) * 3;
+        const dx = this.lilyCoords[li] + (this.rng() - 0.5) * 4.0;
+        const dz = clamp(this.lilyCoords[li + 2] + (this.rng() - 0.5) * 4.0, -62, 128);
+        const depth = this.world.getWaterDepth(dx, dz);
+        const speedSq = this.world.getWaterSpeedSq(dx, dz);
+        if (depth < POND_HYDROLOGY.calmDepthMin || speedSq >= 2.25) continue;
+
+        const isMother = i % 4 === 0;
+        const e = this.ducks[i];
+        e.active = true;
+        e.x = dx;
+        e.z = dz;
+        e.y = this.getLiveWaterHeight(dx, dz) + 0.04;
+        e.homeX = dx;
+        e.homeZ = dz;
+        e.targetX = dx + (this.rng() - 0.5) * 6;
+        e.targetZ = dz + (this.rng() - 0.5) * 6;
+        e.vx = 0;
+        e.vy = 0;
+        e.vz = 0;
+        e.yaw = this.rng() * Math.PI * 2;
+        e.pitch = 0;
+        e.roll = 0;
+        e.phase = this.rng() * Math.PI * 2;
+        e.stage = isMother ? 2 : 0;
+        e.scale = isMother ? 1.0 : 0.48;
+        e.groupId = Math.floor(i / 4);
+        e.state = 'glide';
+        e.stateTimer = 4 + this.rng() * 5;
+        e.cooldown = 0;
+        spawned++;
+      }
+    }
+
+    // 3. Pond Dragonflies (day) & Fireflies (dusk/night) over calm lilypad wetlands
+    const insectCap = getSpeciesCap('insect', this.simQuality);
+    let activeInsects = 0;
+    for (let i = 0; i < insectCap; i++) if (this.insects[i].active) activeInsects++;
+    const targetInsects = this.lilyCount > 0
+      ? Math.min(insectCap, Math.max(4, Math.min(insectCap, this.lilyCount * 2)))
+      : 0;
+
+    if (activeInsects < targetInsects && this.lilyCount > 0) {
+      const toSpawn = initialBurst ? Math.min(10, targetInsects - activeInsects) : 2;
+      let spawned = 0;
+      for (let i = 0; i < insectCap && spawned < toSpawn; i++) {
+        if (this.insects[i].active) continue;
+        const li = Math.floor(this.rng() * this.lilyCount) * 3;
+        const ix = this.lilyCoords[li] + (this.rng() - 0.5) * 5.0;
+        const iz = clamp(this.lilyCoords[li + 2] + (this.rng() - 0.5) * 5.0, -68, 134);
+        const waterY = this.getLiveWaterHeight(ix, iz);
+        const e = this.insects[i];
+        e.active = true;
+        e.x = ix;
+        e.z = iz;
+        e.y = waterY + 0.7 + this.rng() * 1.4;
+        e.homeX = ix;
+        e.homeZ = iz;
+        e.targetX = ix;
+        e.targetZ = iz;
+        e.vx = 0;
+        e.vy = 0;
+        e.vz = 0;
+        e.yaw = this.rng() * Math.PI * 2;
+        e.pitch = 0;
+        e.roll = 0;
+        e.phase = this.rng() * Math.PI * 2;
+        e.scale = 0.85 + this.rng() * 0.35;
+        e.stage = this.isDuskOrNight() ? 1 : 0;
+        e.state = this.isDuskOrNight() ? 'firefly' : 'dragonfly';
+        e.stateTimer = 2 + this.rng() * 3;
+        spawned++;
+      }
+    }
+  }
+
+  // ── 10. Alpine Mountain Goats (Steep Humboldt Ridges) ────────────────────
+  private spawnInitialGoats() {
+    const cap = getSpeciesCap('goat', this.simQuality);
+    const zAnchors = [-85, -115, -145, -175, -200];
+    for (let i = 0; i < cap; i++) {
+      const e = this.goats[i];
+      const z = zAnchors[i % zAnchors.length] + (this.rng() - 0.5) * 16;
+      const side = i % 2 === 0 ? 1 : -1;
+      const x = side * (POND_HYDROLOGY.mountainRidgeAbsX + 6 + this.rng() * 18);
+      const y = this.world.getTerrainHeight(x, z);
+      e.active = true;
+      e.x = x;
+      e.y = y;
+      e.z = z;
+      e.homeX = x;
+      e.homeZ = z;
+      e.targetX = x;
+      e.targetZ = z;
+      e.yaw = this.rng() * Math.PI * 2;
+      e.phase = this.rng() * Math.PI * 2;
+      e.scale = 0.9 + this.rng() * 0.2;
+      e.state = 'graze';
+      e.stateTimer = 3 + this.rng() * 4;
+    }
+  }
+
+  private tickGoats(dt: number, playerX: number, playerZ: number) {
+    const cap = getSpeciesCap('goat', this.simQuality);
+    const minZ = SPECIES_CONFIGS.goat.elevationBand.minZ;
+    const maxZ = SPECIES_CONFIGS.goat.elevationBand.maxZ;
+    for (let i = 0; i < this.goats.length; i++) {
+      const e = this.goats[i];
+      if (i >= cap) {
+        e.active = false;
+        continue;
+      }
+      if (!e.active) continue;
+      const pdx = e.x - playerX;
+      const pdz = e.z - playerZ;
+      if (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ && (this.tickCount + i) % 8 !== 0) continue;
+      const stepDt = (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ) ? Math.min(dt * 8, 0.25) : dt;
+
+      e.phase += stepDt * 4.2;
+      e.stateTimer -= stepDt;
+      if (e.stateTimer <= 0) {
+        const side = e.homeX >= 0 ? 1 : -1;
+        if (e.state === 'graze') {
+          e.state = 'hop_ledge';
+          e.stateTimer = 2.5 + this.rng() * 3.0;
+          e.targetX = side * (POND_HYDROLOGY.mountainRidgeAbsX + 5 + this.rng() * 20);
+          e.targetZ = clamp(e.homeZ + (this.rng() - 0.5) * 28, minZ, maxZ);
+        } else {
+          e.state = 'graze';
+          e.stateTimer = 3.5 + this.rng() * 4.5;
+        }
+      }
+
+      if (e.state === 'hop_ledge') {
+        const dx = e.targetX - e.x;
+        const dz = e.targetZ - e.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 1.0) {
+          const d = Math.sqrt(dSq);
+          const spd = SPECIES_CONFIGS.goat.baseSpeed;
+          e.x += (dx / d) * spd * stepDt;
+          e.z = clamp(e.z + (dz / d) * spd * stepDt, minZ, maxZ);
+          e.yaw = lerpAngle(e.yaw, Math.atan2(dx, dz), stepDt * 5.0);
+          e.y = this.world.getTerrainHeight(e.x, e.z) + Math.abs(Math.sin(e.phase * 1.8)) * 0.35;
+          e.pitch = -0.1;
+        } else {
+          e.state = 'graze';
+          e.stateTimer = 3.5 + this.rng() * 4.0;
+        }
+      } else {
+        e.y = this.world.getTerrainHeight(e.x, e.z);
+        e.pitch = 0.22 + Math.sin(e.phase * 1.2) * 0.08;
+      }
+      e.roll = 0;
+      sanitizeEntity(e);
+    }
+  }
+
+  // ── 11. American Dippers (Headwater Riffle Divers) ───────────────────────
+  private spawnInitialDippers() {
+    const cap = getSpeciesCap('dipper', this.simQuality);
+    const rw = this.world.getRiverWidth();
+    for (let i = 0; i < cap; i++) {
+      const e = this.dippers[i];
+      const z = -82 - i * 26 + (this.rng() - 0.5) * 10;
+      const rx = this.world.getRiverCenter(z);
+      const side = i % 2 === 0 ? 1 : -1;
+      e.active = true;
+      e.x = rx + side * (rw * 0.85);
+      e.z = z;
+      e.y = this.world.getTerrainHeight(e.x, e.z) + 0.15;
+      e.homeX = e.x;
+      e.homeZ = z;
+      e.targetX = e.x;
+      e.targetZ = z;
+      e.yaw = this.rng() * Math.PI * 2;
+      e.phase = this.rng() * Math.PI * 2;
+      e.scale = 0.9 + this.rng() * 0.2;
+      e.state = 'bob';
+      e.stateTimer = 2 + this.rng() * 3;
+    }
+  }
+
+  private tickDippers(dt: number, playerX: number, playerZ: number) {
+    const cap = getSpeciesCap('dipper', this.simQuality);
+    const rw = this.world.getRiverWidth();
+    const minZ = SPECIES_CONFIGS.dipper.elevationBand.minZ;
+    const maxZ = SPECIES_CONFIGS.dipper.elevationBand.maxZ;
+    for (let i = 0; i < this.dippers.length; i++) {
+      const e = this.dippers[i];
+      if (i >= cap) {
+        e.active = false;
+        continue;
+      }
+      if (!e.active) continue;
+      const pdx = e.x - playerX;
+      const pdz = e.z - playerZ;
+      if (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ && (this.tickCount + i) % 8 !== 0) continue;
+      const stepDt = (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ) ? Math.min(dt * 8, 0.25) : dt;
+
+      e.phase += stepDt * 9.0;
+      e.stateTimer -= stepDt;
+      if (e.stateTimer <= 0) {
+        if (e.state === 'bob') {
+          e.state = 'dive';
+          e.stateTimer = 1.6 + this.rng() * 1.4;
+          const tz = clamp(e.homeZ + (this.rng() - 0.5) * 14, minZ, maxZ);
+          e.targetX = this.world.getRiverCenter(tz) + (this.rng() - 0.5) * rw * 0.8;
+          e.targetZ = tz;
+        } else {
+          e.state = 'bob';
+          e.stateTimer = 2.5 + this.rng() * 3.0;
+          e.targetX = e.homeX;
+          e.targetZ = e.homeZ;
+        }
+      }
+
+      const dx = e.targetX - e.x;
+      const dz = e.targetZ - e.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > 0.25) {
+        const d = Math.sqrt(dSq);
+        const spd = SPECIES_CONFIGS.dipper.baseSpeed;
+        e.x += (dx / d) * spd * stepDt;
+        e.z = clamp(e.z + (dz / d) * spd * stepDt, minZ, maxZ);
+        e.yaw = lerpAngle(e.yaw, Math.atan2(dx, dz), stepDt * 8.0);
+      }
+      const surfY = Math.max(this.world.getTerrainHeight(e.x, e.z), this.getLiveWaterHeight(e.x, e.z));
+      e.y = e.state === 'dive' ? surfY + 0.08 : surfY + 0.2 + Math.abs(Math.sin(e.phase)) * 0.14;
+      e.pitch = e.state === 'dive' ? 0.35 : Math.sin(e.phase) * 0.12;
+      sanitizeEntity(e);
+    }
+  }
+
+  // ── 12. Migrating Pacific Salmon (Estuary -> Spillway Leaps -> Headwaters)
+  private spawnInitialSalmon() {
+    const cap = getSpeciesCap('salmon', this.simQuality);
+    const rw = this.world.getRiverWidth();
+    for (let i = 0; i < cap; i++) {
+      this.spawnSalmonSlot(i, rw, 155 - (i / Math.max(1, cap)) * 220);
+    }
+  }
+
+  private spawnSalmonSlot(i: number, rw: number, startZ: number) {
+    const e = this.salmon[i];
+    const z = clamp(startZ, -125, 160);
+    const rx = this.world.getRiverCenter(z);
+    const x = rx + (this.rng() - 0.5) * (rw * 0.9);
+    const wy = this.getLiveWaterHeight(x, z);
+    e.active = true;
+    e.x = x;
+    e.z = z;
+    e.y = wy - 0.25;
+    e.homeX = rx;
+    e.homeZ = z;
+    e.vx = 0;
+    e.vy = 0;
+    e.vz = -SPECIES_CONFIGS.salmon.baseSpeed;
+    e.yaw = Math.PI; // Facing upstream (-Z)
+    e.pitch = 0;
+    e.roll = 0;
+    e.phase = this.rng() * Math.PI * 2;
+    e.scale = 0.9 + this.rng() * 0.25;
+    e.state = 'migrate';
+    e.stateTimer = 4 + this.rng() * 4;
+    e.cooldown = 1.0 + this.rng() * 2.0;
+  }
+
+  private tickSalmon(dt: number, _playerX: number, _playerZ: number) {
+    const cap = getSpeciesCap('salmon', this.simQuality);
+    const bearCap = getSpeciesCap('bear', this.simQuality);
+    const rw = this.world.getRiverWidth();
+    const minZ = SPECIES_CONFIGS.salmon.elevationBand.minZ;
+    const maxZ = SPECIES_CONFIGS.salmon.elevationBand.maxZ;
+
+    for (let i = 0; i < this.salmon.length; i++) {
+      const e = this.salmon[i];
+      if (i >= cap) {
+        e.active = false;
+        continue;
+      }
+      if (!e.active) {
+        // Continuous seasonal run replenishing from the estuary mouth
+        if (this.rng() < dt * 0.35) {
+          this.spawnSalmonSlot(i, rw, 148 + this.rng() * 14);
+        }
+        continue;
+      }
+
+      e.phase += dt * 10.5;
+      e.cooldown -= dt;
+      e.stateTimer -= dt;
+
+      if (e.state === 'leap') {
+        // Dramatic upstream parabolic dam/spillway leap!
+        e.arcProgress += dt / Math.max(0.25, e.arcDuration);
+        if (e.arcProgress >= 1.0) {
+          e.x = e.targetX;
+          e.z = clamp(e.targetZ, minZ, maxZ);
+          e.y = this.getLiveWaterHeight(e.x, e.z) - 0.18;
+          e.pitch = 0;
+          e.state = 'migrate';
+          e.cooldown = 2.5 + this.rng() * 2.0;
+          this.emitWaterSplash('splash', e.x, e.z, 0.75, 0.05);
+        } else {
+          const t = e.arcProgress;
+          e.x = e.arcStartX + (e.targetX - e.arcStartX) * t;
+          e.z = clamp(e.arcStartZ + (e.targetZ - e.arcStartZ) * t, minZ, maxZ);
+          const baseY = e.arcStartY + (e.targetY - e.arcStartY) * t;
+          e.y = baseY + 4.0 * e.arcHeight * t * (1.0 - t);
+          e.pitch = clamp(-(1.0 - 2.0 * t) * 0.85, -0.85, 0.85);
+          e.roll = Math.sin(e.phase * 1.6) * 0.28;
+        }
+        sanitizeEntity(e);
+        continue;
+      }
+
+      // Check headwater completion & grizzly bear riffle catch!
+      if (e.z <= -80) {
+        let caughtByBear = false;
+        for (let b = 0; b < bearCap; b++) {
+          const bear = this.bears[b];
+          if (!bear.active) continue;
+          const bdx = bear.x - e.x;
+          const bdz = bear.z - e.z;
+          if (bdx * bdx + bdz * bdz < 36) {
+            // Pull bear toward riffle salmon & occasionally scoop one!
+            bear.state = 'fish_riffle';
+            bear.targetX = e.x;
+            bear.targetZ = e.z;
+            if (bdx * bdx + bdz * bdz < 9.0 && this.rng() < dt * 0.9) {
+              this.bearSalmonCaughtCount++;
+              this.emitWaterSplash('splash', e.x, e.z, 0.95, 0.05);
+              this.spawnSalmonSlot(i, rw, 145 + this.rng() * 16);
+              caughtByBear = true;
+              break;
+            }
+          }
+        }
+        if (caughtByBear) continue;
+      }
+
+      // Spawned at top headwaters -> recycle fresh migrant at estuary
+      if (e.z <= minZ + 8) {
+        this.spawnSalmonSlot(i, rw, 148 + this.rng() * 15);
+        continue;
+      }
+
+      // Upstream migration toward river center (-Z)
+      const lookZ = clamp(e.z - 2.4, minZ, maxZ);
+      const riverX = this.world.getRiverCenter(lookZ);
+      const targetX = riverX + Math.sin(this.simTime * 0.6 + i) * (rw * 0.35);
+      const dx = targetX - e.x;
+      const dz = -2.4;
+      const dLen = Math.sqrt(dx * dx + dz * dz) || 1;
+      const spd = SPECIES_CONFIGS.salmon.baseSpeed;
+      const nextX = e.x + (dx / dLen) * spd * dt;
+      const nextZ = clamp(e.z + (dz / dLen) * spd * dt, minZ, maxZ);
+
+      const inActiveGrid = this.world.getSurfaceHeight(e.x, e.z) > -50;
+      const aheadDepth = inActiveGrid ? this.world.getWaterDepth(nextX, nextZ) : 1.2;
+
+      if (!inActiveGrid || aheadDepth >= 0.30) {
+        e.state = 'migrate';
+        e.x = nextX;
+        e.z = nextZ;
+        e.vx = (dx / dLen) * spd;
+        e.vz = (dz / dLen) * spd;
+        e.yaw = lerpAngle(e.yaw, Math.atan2(e.vx, e.vz), dt * 6.0);
+        const wy = this.getLiveWaterHeight(e.x, e.z);
+        const ty = this.world.getTerrainHeight(e.x, e.z);
+        e.y += (Math.max(ty + 0.18, wy - 0.26) - e.y) * Math.min(1, dt * 6.0);
+        e.roll = Math.sin(e.phase) * 0.18;
+        e.pitch = 0;
+      } else {
+        // Obstacle / dam wall ahead! Probe laterally for a spillway notch or water step to leap over
+        let notchX = NaN;
+        const jumpZ = clamp(nextZ - 3.5, minZ, maxZ);
+        const midZ = (nextZ + jumpZ) * 0.5;
+        for (let off = -6; off <= 6; off += 2) {
+          const probeX = riverX + off;
+          if (this.world.getWaterDepth(probeX, jumpZ) >= 0.35) {
+            // Confirm spillway passage across the dam crest (wet notch at both nextZ and midZ)
+            const crestDepth1 = this.world.getWaterDepth(probeX, nextZ);
+            const crestDepth2 = this.world.getWaterDepth(probeX, midZ);
+            if (crestDepth1 >= 0.08 && crestDepth2 >= 0.08) {
+              notchX = probeX;
+              break;
+            }
+          }
+        }
+
+        if (Number.isFinite(notchX) && e.cooldown <= 0) {
+          // Iconic Pacific salmon up-and-over dam leap!
+          e.arcStartX = e.x;
+          e.arcStartY = e.y;
+          e.arcStartZ = e.z;
+          e.targetX = notchX;
+          e.targetZ = jumpZ;
+          e.targetY = this.getLiveWaterHeight(notchX, jumpZ) - 0.15;
+          e.arcProgress = 0;
+          e.arcDuration = 0.72;
+          e.arcHeight = 2.1 + this.rng() * 0.6;
+          e.yaw = Math.atan2(e.targetX - e.x, e.targetZ - e.z);
+          e.state = 'leap';
+          this.salmonDamLeapsCount++;
+          this.emitWaterSplash('salmon_leap', e.x, e.z, 0.85, 0.05);
+        } else {
+          // Solid wall with no spillway -> circle in a shimmering holding pool below the dam
+          e.state = 'blocked';
+          const swirlX = riverX + Math.sin(this.simTime * 1.4 + i * 1.3) * (rw * 0.65);
+          const poolZ = clamp(e.z + 0.4 * dt, minZ, maxZ);
+          if (this.world.getWaterDepth(swirlX, poolZ) >= 0.25) {
+            e.x += (swirlX - e.x) * Math.min(1, dt * 2.5);
+            e.z = poolZ;
+          }
+          e.yaw = lerpAngle(e.yaw, Math.PI + Math.cos(this.simTime * 1.4 + i) * 0.6, dt * 4.0);
+          const wy = this.getLiveWaterHeight(e.x, e.z);
+          e.y += (wy - 0.24 - e.y) * Math.min(1, dt * 6.0);
+          e.roll = Math.sin(e.phase) * 0.22;
+        }
+      }
+
+      sanitizeEntity(e);
+    }
+  }
+
+  // ── 13. Great Blue Herons (Cattail Marsh Waders & Frog/Fry Strikers) ─────
+  private tickHerons(dt: number, playerX: number, playerZ: number) {
+    const cap = getSpeciesCap('heron', this.simQuality);
+    const frogCap = getSpeciesCap('frog', this.simQuality);
+    const fishCap = getSpeciesCap('fish', this.simQuality);
+
+    for (let i = 0; i < this.herons.length; i++) {
+      const e = this.herons[i];
+      if (i >= cap) {
+        e.active = false;
+        continue;
+      }
+      if (!e.active) continue;
+
+      const pdx = e.x - playerX;
+      const pdz = e.z - playerZ;
+      if (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ && (this.tickCount + i) % 8 !== 0) continue;
+      const stepDt = (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ) ? Math.min(dt * 8, 0.25) : dt;
+
+      e.phase += stepDt * 3.0;
+      e.stateTimer -= stepDt;
+      e.cooldown -= stepDt;
+
+      if (e.state === 'strike') {
+        e.pitch = 0.72; // Sharp forward dagger lunge!
+        if (e.stateTimer <= 0) {
+          e.state = 'stalk';
+          e.stateTimer = 3.5 + this.rng() * 4.0;
+          e.cooldown = 4.0 + this.rng() * 4.0;
+          e.pitch = 0.08;
+        }
+      } else if (e.state === 'stalk') {
+        // Statue-still wait in shallow cattail reeds
+        e.pitch = 0.14;
+        if (e.cooldown <= 0) {
+          // Look for nearby frog or fish fry within 4.5m strike reach
+          let struck = false;
+          for (let f = 0; f < frogCap; f++) {
+            const fg = this.frogs[f];
+            if (!fg.active) continue;
+            const dSq = (fg.x - e.x) * (fg.x - e.x) + (fg.z - e.z) * (fg.z - e.z);
+            if (dSq < 20.25) {
+              e.yaw = Math.atan2(fg.x - e.x, fg.z - e.z);
+              e.state = 'strike';
+              e.stateTimer = 0.45;
+              this.heronStrikesCount++;
+              this.emitWaterSplash('splash', fg.x, fg.z, 0.45, 0.05);
+              if (this.rng() < 0.35) fg.active = false;
+              struck = true;
+              break;
+            }
+          }
+          if (!struck) {
+            for (let f = 0; f < fishCap; f++) {
+              const fi = this.fish[f];
+              if (!fi.active || fi.stage > 1) continue;
+              const dSq = (fi.x - e.x) * (fi.x - e.x) + (fi.z - e.z) * (fi.z - e.z);
+              if (dSq < 16.0) {
+                e.yaw = Math.atan2(fi.x - e.x, fi.z - e.z);
+                e.state = 'strike';
+                e.stateTimer = 0.45;
+                this.heronStrikesCount++;
+                this.emitWaterSplash('splash', fi.x, fi.z, 0.4, 0.05);
+                if (this.rng() < 0.35) fi.active = false;
+                struck = true;
+                break;
+              }
+            }
+          }
+        }
+        if (e.stateTimer <= 0 && e.state === 'stalk') {
+          e.state = 'wade';
+          e.stateTimer = 4.0 + this.rng() * 4.0;
+          if (this.cattailCount > 0) {
+            const ci = Math.floor(this.rng() * this.cattailCount) * 3;
+            e.targetX = this.cattailCoords[ci] + (this.rng() - 0.5) * 2.5;
+            e.targetZ = clamp(this.cattailCoords[ci + 2] + (this.rng() - 0.5) * 2.5, -62, 128);
+          } else {
+            e.targetX = e.homeX + (this.rng() - 0.5) * 6;
+            e.targetZ = clamp(e.homeZ + (this.rng() - 0.5) * 6, -62, 128);
+          }
+        }
+      } else {
+        // Slow deliberate stilt-wade between cattail clumps
+        const dx = e.targetX - e.x;
+        const dz = e.targetZ - e.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 0.6) {
+          const d = Math.sqrt(dSq);
+          const spd = SPECIES_CONFIGS.heron.baseSpeed;
+          e.x += (dx / d) * spd * stepDt;
+          e.z = clamp(e.z + (dz / d) * spd * stepDt, -62, 128);
+          e.yaw = lerpAngle(e.yaw, Math.atan2(dx, dz), stepDt * 3.5);
+          e.roll = Math.sin(e.phase * 1.4) * 0.05;
+        } else {
+          e.state = 'stalk';
+          e.stateTimer = 4.0 + this.rng() * 4.5;
+        }
+        e.pitch = 0.05;
+      }
+
+      const ty = this.world.getTerrainHeight(e.x, e.z);
+      const wy = this.getLiveWaterHeight(e.x, e.z);
+      e.y = Math.max(ty, wy - 0.35);
+      sanitizeEntity(e);
+    }
+  }
+
+  // ── 14. Mallard Duck Families (Calm Pond V-Formation & Dabbling) ─────────
+  private tickDucks(dt: number, playerX: number, playerZ: number) {
+    const cap = getSpeciesCap('duck', this.simQuality);
+    for (let i = 0; i < this.ducks.length; i++) {
+      const e = this.ducks[i];
+      if (i >= cap) {
+        e.active = false;
+        continue;
+      }
+      if (!e.active) continue;
+
+      const depth = this.world.getWaterDepth(e.x, e.z);
+      if (depth < 0.25) {
+        e.active = false;
+        continue;
+      }
+
+      e.phase += dt * 4.5;
+      e.stateTimer -= dt;
+
+      const isMother = e.stage >= 2;
+      const motherIdx = e.groupId * 4;
+      const mother = motherIdx < cap ? this.ducks[motherIdx] : null;
+
+      // Scatter gently if player beaver approaches closely
+      const pdx = e.x - playerX;
+      const pdz = e.z - playerZ;
+      if (pdx * pdx + pdz * pdz < 16) {
+        e.state = 'scatter';
+        e.stateTimer = 1.6;
+        const inv = 1 / (Math.sqrt(pdx * pdx + pdz * pdz) || 0.1);
+        e.targetX = e.x + pdx * inv * 8.0;
+        e.targetZ = clamp(e.z + pdz * inv * 8.0, -62, 128);
+      }
+
+      if (!isMother && mother && mother.active && e.state !== 'scatter') {
+        // Duckling trails behind mother in a cute V-wake!
+        const slot = (i % 4) || 1;
+        const side = slot % 2 === 0 ? 1 : -1;
+        const backDist = 1.15 * Math.ceil(slot * 0.5);
+        const sideDist = 0.65 * Math.ceil(slot * 0.5) * side;
+        const sinY = Math.sin(mother.yaw);
+        const cosY = Math.cos(mother.yaw);
+        e.targetX = mother.x - sinY * backDist + cosY * sideDist;
+        e.targetZ = mother.z - cosY * backDist - sinY * sideDist;
+        e.state = mother.state === 'dabble' ? 'dabble' : 'glide';
+      } else if (e.stateTimer <= 0) {
+        if (e.state === 'glide' && this.rng() < 0.35) {
+          e.state = 'dabble';
+          e.stateTimer = 2.0 + this.rng() * 2.0;
+        } else {
+          e.state = 'glide';
+          e.stateTimer = 5.0 + this.rng() * 5.0;
+          if (this.lilyCount > 0) {
+            const li = Math.floor(this.rng() * this.lilyCount) * 3;
+            e.targetX = this.lilyCoords[li] + (this.rng() - 0.5) * 6.0;
+            e.targetZ = clamp(this.lilyCoords[li + 2] + (this.rng() - 0.5) * 6.0, -62, 128);
+          } else {
+            e.targetX = e.homeX + (this.rng() - 0.5) * 10.0;
+            e.targetZ = clamp(e.homeZ + (this.rng() - 0.5) * 10.0, -62, 128);
+          }
+        }
+      }
+
+      if (e.state === 'dabble') {
+        // Tail-up pond dabble!
+        e.pitch = 0.85;
+        e.roll = Math.sin(e.phase * 2.0) * 0.12;
+      } else {
+        const dx = e.targetX - e.x;
+        const dz = e.targetZ - e.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 0.25) {
+          const d = Math.sqrt(dSq);
+          const spd = SPECIES_CONFIGS.duck.baseSpeed * (e.state === 'scatter' ? 1.5 : 1.0);
+          const nx = e.x + (dx / d) * spd * dt;
+          const nz = clamp(e.z + (dz / d) * spd * dt, -62, 128);
+          if (this.world.getWaterDepth(nx, nz) >= 0.28) {
+            e.x = nx;
+            e.z = nz;
+          }
+          e.yaw = lerpAngle(e.yaw, Math.atan2(dx, dz), dt * 4.5);
+        }
+        e.pitch = Math.sin(e.phase) * 0.06;
+        e.roll = Math.sin(e.phase * 1.3) * 0.08;
+      }
+
+      e.y = this.getLiveWaterHeight(e.x, e.z) + 0.05;
+      sanitizeEntity(e);
+    }
+  }
+
+  // ── 15. Bald Eagles (High Thermal Soarers & Surface Fish Stoopers) ───────
+  private spawnInitialEagles() {
+    const cap = getSpeciesCap('eagle', this.simQuality);
+    const zAnchors = [-45, 25, 95];
+    for (let i = 0; i < cap; i++) {
+      const e = this.eagles[i];
+      const z = zAnchors[i % zAnchors.length];
+      const rx = this.world.getRiverCenter(z);
+      e.active = true;
+      e.x = rx + (i % 2 === 0 ? 15 : -15);
+      e.z = z;
+      e.y = this.world.getTerrainHeight(e.x, z) + 22;
+      e.homeX = rx;
+      e.homeZ = z;
+      e.yaw = i * 2.1;
+      e.phase = i * 1.4;
+      e.scale = 1.0 + this.rng() * 0.2;
+      e.state = 'soar';
+      e.stateTimer = 8 + this.rng() * 8;
+      e.cooldown = 6 + this.rng() * 6;
+    }
+  }
+
+  private tickEagles(dt: number, playerX: number, playerZ: number) {
+    const cap = getSpeciesCap('eagle', this.simQuality);
+    const fishCap = getSpeciesCap('fish', this.simQuality);
+    for (let i = 0; i < this.eagles.length; i++) {
+      const e = this.eagles[i];
+      if (i >= cap) {
+        e.active = false;
+        continue;
+      }
+      if (!e.active) continue;
+
+      const pdx = e.x - playerX;
+      const pdz = e.z - playerZ;
+      if (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ && (this.tickCount + i) % 8 !== 0) continue;
+      const stepDt = (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ) ? Math.min(dt * 8, 0.25) : dt;
+
+      e.phase += stepDt * 3.0;
+      e.cooldown -= stepDt;
+
+      if (e.state === 'stoop') {
+        e.arcProgress += stepDt / Math.max(0.5, e.arcDuration);
+        if (e.arcProgress >= 1.0) {
+          e.state = 'soar';
+          e.cooldown = 12 + this.rng() * 10;
+          e.pitch = 0;
+        } else {
+          const t = e.arcProgress;
+          e.x = e.arcStartX + (e.targetX - e.arcStartX) * t;
+          e.z = e.arcStartZ + (e.targetZ - e.arcStartZ) * t;
+          // U-shaped stoop down to water surface at t=0.5, then climb back up!
+          const dip = Math.sin(t * Math.PI);
+          e.y = e.arcStartY * (1 - dip) + (e.targetY + 0.6) * dip;
+          e.pitch = Math.cos(t * Math.PI) * 0.55;
+          e.roll = Math.sin(t * Math.PI * 2) * 0.25;
+          if (t >= 0.48 && t <= 0.54 && e.targetIdx >= 0) {
+            const prey = e.targetIdx < fishCap ? this.fish[e.targetIdx] : null;
+            if (prey && prey.active) {
+              prey.active = false;
+              this.fishEatenCount++;
+            }
+            this.emitWaterSplash('eagle_stoop', e.targetX, e.targetZ, 0.9, 0.05);
+            e.targetIdx = -1;
+          }
+        }
+      } else {
+        // Broad majestic thermal circles above the river valley
+        const ang = this.simTime * 0.28 + i * 2.1;
+        const radX = 24 + i * 6;
+        const radZ = 22 + i * 5;
+        const cx = this.world.getRiverCenter(e.homeZ) + Math.cos(ang) * radX;
+        const cz = clamp(e.homeZ + Math.sin(ang) * radZ, -90, 140);
+        e.vx = (cx - e.x) / Math.max(stepDt, 0.016);
+        e.vz = (cz - e.z) / Math.max(stepDt, 0.016);
+        e.x = cx;
+        e.z = cz;
+        const targetY = this.world.getTerrainHeight(cx, cz) + 21 + Math.sin(e.phase * 0.5) * 3.0;
+        e.y += (targetY - e.y) * Math.min(1, stepDt * 2.5);
+        e.yaw = lerpAngle(e.yaw, Math.atan2(e.vx, e.vz), stepDt * 3.5);
+        e.roll = 0.22; // Banked thermal wing tilt
+        e.pitch = 0;
+
+        if (e.cooldown <= 0 && this.rng() < 0.04) {
+          // Spot an adult fish near the surface to stoop on
+          for (let f = 0; f < fishCap; f++) {
+            const fi = this.fish[f];
+            if (!fi.active || fi.stage < 2) continue;
+            const dSq = (fi.x - e.x) * (fi.x - e.x) + (fi.z - e.z) * (fi.z - e.z);
+            if (dSq < 900) {
+              e.arcStartX = e.x;
+              e.arcStartY = e.y;
+              e.arcStartZ = e.z;
+              e.targetX = fi.x;
+              e.targetY = this.getLiveWaterHeight(fi.x, fi.z);
+              e.targetZ = fi.z;
+              e.targetIdx = f;
+              e.arcProgress = 0;
+              e.arcDuration = 2.8;
+              e.yaw = Math.atan2(fi.x - e.x, fi.z - e.z);
+              e.state = 'stoop';
+              this.eagleStoopsCount++;
+              break;
+            }
+          }
+        }
+      }
+      sanitizeEntity(e);
+    }
+  }
+
+  // ── 16. Snag Woodpeckers (Forest Edge & Flooded-Tree Drummers) ───────────
+  private spawnInitialWoodpeckers() {
+    const cap = getSpeciesCap('woodpecker', this.simQuality);
+    const rw = this.world.getRiverWidth();
+    for (let i = 0; i < cap; i++) {
+      const e = this.woodpeckers[i];
+      const z = -50 + i * 38;
+      const rx = this.world.getRiverCenter(z);
+      const side = i % 2 === 0 ? 1 : -1;
+      const x = rx + side * (rw + 5.0);
+      e.active = true;
+      e.x = x;
+      e.z = z;
+      e.y = this.world.getTerrainHeight(x, z) + 3.6;
+      e.homeX = x;
+      e.homeZ = z;
+      e.targetX = x;
+      e.targetZ = z;
+      e.yaw = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      e.phase = this.rng() * Math.PI * 2;
+      e.scale = 0.95;
+      e.state = 'drum';
+      e.stateTimer = 3 + this.rng() * 4;
+    }
+  }
+
+  private tickWoodpeckers(dt: number, playerX: number, playerZ: number) {
+    const cap = getSpeciesCap('woodpecker', this.simQuality);
+    for (let i = 0; i < this.woodpeckers.length; i++) {
+      const e = this.woodpeckers[i];
+      if (i >= cap) {
+        e.active = false;
+        continue;
+      }
+      if (!e.active) continue;
+      const pdx = e.x - playerX;
+      const pdz = e.z - playerZ;
+      if (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ && (this.tickCount + i) % 8 !== 0) continue;
+      const stepDt = (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ) ? Math.min(dt * 8, 0.25) : dt;
+
+      e.phase += stepDt * 18.0;
+      e.stateTimer -= stepDt;
+      if (e.stateTimer <= 0) {
+        if (e.state === 'drum' && this.treeCount > 0) {
+          const ti = Math.floor(this.rng() * this.treeCount) * 3;
+          e.targetX = this.treeCoords[ti] + 0.45;
+          e.targetZ = clamp(this.treeCoords[ti + 2], -78, 108);
+          e.targetY = this.treeCoords[ti + 1] + 3.2 + this.rng() * 1.6;
+          e.state = 'flit';
+          e.stateTimer = 2.5;
+        } else {
+          e.state = 'drum';
+          e.stateTimer = 3.5 + this.rng() * 4.5;
+        }
+      }
+
+      if (e.state === 'flit') {
+        const dx = e.targetX - e.x;
+        const dy = e.targetY - e.y;
+        const dz = e.targetZ - e.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 0.5) {
+          const d = Math.sqrt(dSq);
+          const spd = SPECIES_CONFIGS.woodpecker.baseSpeed;
+          e.x += (dx / d) * spd * stepDt;
+          e.z += (dz / d) * spd * stepDt;
+          e.y += dy * Math.min(1, stepDt * 3.0) + Math.sin(e.phase * 0.5) * 0.08;
+          e.yaw = lerpAngle(e.yaw, Math.atan2(dx, dz), stepDt * 7.0);
+          e.pitch = 0.05;
+        } else {
+          e.state = 'drum';
+          e.stateTimer = 4.0 + this.rng() * 4.0;
+        }
+      } else {
+        // Rhythmic snag drumming nod!
+        e.pitch = Math.sin(e.phase) > 0.2 ? 0.35 : -0.05;
+      }
+      sanitizeEntity(e);
+    }
+  }
+
+  // ── 17. Pond Dragonflies (Day) & Fireflies (Dusk/Night) ──────────────────
+  private tickInsects(dt: number, playerX: number, playerZ: number) {
+    const cap = getSpeciesCap('insect', this.simQuality);
+    const frogCap = getSpeciesCap('frog', this.simQuality);
+    const dusk = this.isDuskOrNight();
+
+    for (let i = 0; i < this.insects.length; i++) {
+      const e = this.insects[i];
+      if (i >= cap) {
+        e.active = false;
+        continue;
+      }
+      if (!e.active) continue;
+
+      const pdx = e.x - playerX;
+      const pdz = e.z - playerZ;
+      if (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ && (this.tickCount + i) % 8 !== 0) continue;
+      const stepDt = (pdx * pdx + pdz * pdz > FAR_ZONE_SLEEP_DIST_SQ) ? Math.min(dt * 8, 0.25) : dt;
+
+      e.stage = dusk ? 1 : 0;
+      e.state = dusk ? 'firefly' : 'dragonfly';
+      e.phase += stepDt * (dusk ? 3.5 : 9.5);
+      e.stateTimer -= stepDt;
+
+      if (e.stateTimer <= 0) {
+        e.stateTimer = dusk ? 2.5 + this.rng() * 3.0 : 1.0 + this.rng() * 1.8;
+        if (this.lilyCount > 0 && this.rng() < 0.7) {
+          const li = Math.floor(this.rng() * this.lilyCount) * 3;
+          e.targetX = this.lilyCoords[li] + (this.rng() - 0.5) * 4.0;
+          e.targetZ = clamp(this.lilyCoords[li + 2] + (this.rng() - 0.5) * 4.0, -68, 134);
+        } else {
+          e.targetX = e.homeX + (this.rng() - 0.5) * 6.0;
+          e.targetZ = clamp(e.homeZ + (this.rng() - 0.5) * 6.0, -68, 134);
+        }
+      }
+
+      const dx = e.targetX - e.x;
+      const dz = e.targetZ - e.z;
+      const d = Math.sqrt(dx * dx + dz * dz) || 1;
+      const spd = dusk ? 1.1 : SPECIES_CONFIGS.insect.baseSpeed;
+      e.x += (dx / d) * Math.min(d, spd * stepDt);
+      e.z = clamp(e.z + (dz / d) * Math.min(d, spd * stepDt), -68, 134);
+      const waterY = this.getLiveWaterHeight(e.x, e.z);
+      const hoverH = dusk ? 1.1 + Math.sin(e.phase * 0.7) * 0.65 : 0.55 + Math.sin(e.phase * 0.9) * 0.25;
+      e.y += (waterY + hoverH - e.y) * Math.min(1, stepDt * 5.0);
+      e.yaw = lerpAngle(e.yaw, Math.atan2(dx, dz), stepDt * 8.0);
+
+      // Daytime dragonfly-frog interaction: resting frog snaps at low-skimming dragonfly!
+      if (!dusk && i % 3 === 0) {
+        for (let f = 0; f < frogCap; f++) {
+          const fg = this.frogs[f];
+          if (!fg.active || fg.state === 'leap') continue;
+          const fdx = fg.x - e.x;
+          const fdz = fg.z - e.z;
+          if (fdx * fdx + fdz * fdz < 2.25 && this.rng() < stepDt * 0.8) {
+            this.frogInsectSnapsCount++;
+            fg.state = 'croak';
+            fg.stateTimer = 0.8;
+            e.targetX = e.x + (this.rng() - 0.5) * 7.0;
+            e.targetZ = clamp(e.z + (this.rng() - 0.5) * 7.0, -68, 134);
+            break;
+          }
+        }
       }
 
       sanitizeEntity(e);

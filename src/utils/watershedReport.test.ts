@@ -32,13 +32,29 @@ function makeBaseInput(): WatershedReportInput {
       orca: 4,
       gull: 10,
       seal: 7,
+      goat: 4,
+      dipper: 3,
+      salmon: 12,
+      heron: 3,
+      duck: 6,
+      eagle: 2,
+      woodpecker: 3,
+      insect: 18,
       fishEaten: 28,
       frogsEaten: 1,
       otterHops: 42,
+      otterSlides: 5,
       fishSpawned: 36,
       fishWashedOut: 0,
+      salmonDamLeaps: 6,
+      salmonBlocked: 0,
+      bearSalmonCaught: 2,
+      heronStrikes: 4,
+      eagleStoops: 2,
+      frogInsectSnaps: 9,
       avgOtterEnergy: 0.82,
       wetlandMaturity: 92,
+      waterClarity: 88,
     },
   };
 }
@@ -55,7 +71,8 @@ describe('buildWatershedReport — BNN Procedural Broadcast Engine', () => {
     expect(report.segments.map(s => s.id)).toEqual(['alpine', 'spillway', 'nursery', 'estuary']);
     expect(report.tickerItems.length).toBeGreaterThanOrEqual(6);
     expect(report.summaryCards).toHaveLength(6);
-    expect(report.breakingHeadline).toContain('ZERO FISH WASHOUT');
+    expect(report.breakingHeadline).toContain('SALMON HIGHWAY OPEN');
+    expect(report.behaviorFindings.length).toBeGreaterThanOrEqual(4);
   });
 
   it('triggers OVER-DAMMING ALERT (grade C) when heavy building chokes downstream water & ponds', () => {
@@ -104,13 +121,29 @@ describe('buildWatershedReport — BNN Procedural Broadcast Engine', () => {
         orca: 4,
         gull: 10,
         seal: 7,
+        goat: 2,
+        dipper: 1,
+        salmon: 4,
+        heron: 0,
+        duck: 2,
+        eagle: 1,
+        woodpecker: 1,
+        insect: 6,
         fishEaten: 0,
         frogsEaten: 0,
         otterHops: 1,
+        otterSlides: 0,
         fishSpawned: 0,
         fishWashedOut: 3,
+        salmonDamLeaps: 0,
+        salmonBlocked: 0,
+        bearSalmonCaught: 0,
+        heronStrikes: 0,
+        eagleStoops: 0,
+        frogInsectSnaps: 0,
         avgOtterEnergy: 0.65,
         wetlandMaturity: 18,
+        waterClarity: 55,
       },
     };
 

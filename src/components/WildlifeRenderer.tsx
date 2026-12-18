@@ -326,6 +326,111 @@ function updateSpeciesInstances(
   }
 }
 
+function buildGoatGeometry(): THREE.BufferGeometry {
+  const pal = SPECIES_CONFIGS.goat.palette;
+  return mergeColoredParts([
+    { geo: new THREE.BoxGeometry(0.58, 0.56, 1.05), color: pal.primary, pos: [0, 0.72, 0] },
+    { geo: new THREE.BoxGeometry(0.36, 0.36, 0.44), color: pal.secondary, pos: [0, 1.06, 0.62] },
+    // Curved dark horns
+    { geo: new THREE.ConeGeometry(0.06, 0.36, 4), color: pal.accent, pos: [-0.12, 1.34, 0.56], rot: [-0.45, 0, -0.15] },
+    { geo: new THREE.ConeGeometry(0.06, 0.36, 4), color: pal.accent, pos: [0.12, 1.34, 0.56], rot: [-0.45, 0, 0.15] },
+    // 4 nimble legs
+    { geo: new THREE.BoxGeometry(0.14, 0.54, 0.14), color: pal.accent, pos: [-0.2, 0.27, 0.36] },
+    { geo: new THREE.BoxGeometry(0.14, 0.54, 0.14), color: pal.accent, pos: [0.2, 0.27, 0.36] },
+    { geo: new THREE.BoxGeometry(0.14, 0.54, 0.14), color: pal.accent, pos: [-0.2, 0.27, -0.36] },
+    { geo: new THREE.BoxGeometry(0.14, 0.54, 0.14), color: pal.accent, pos: [0.2, 0.27, -0.36] },
+  ]);
+}
+
+function buildDipperGeometry(): THREE.BufferGeometry {
+  const pal = SPECIES_CONFIGS.dipper.palette;
+  return mergeColoredParts([
+    { geo: new THREE.DodecahedronGeometry(0.18, 0), color: pal.primary, pos: [0, 0.18, 0], scale: [0.85, 0.85, 1.3] },
+    { geo: new THREE.BoxGeometry(0.14, 0.1, 0.16), color: pal.secondary, pos: [0, 0.14, 0.12] },
+    { geo: new THREE.ConeGeometry(0.04, 0.14, 4), color: pal.accent, pos: [0, 0.2, 0.28], rot: [Math.PI / 2, 0, 0] },
+    { geo: new THREE.BoxGeometry(0.1, 0.05, 0.16), color: pal.accent, pos: [0, 0.24, -0.22], rot: [0.45, 0, 0] },
+  ]);
+}
+
+function buildSalmonGeometry(): THREE.BufferGeometry {
+  const pal = SPECIES_CONFIGS.salmon.palette;
+  return mergeColoredParts([
+    // Spawning crimson-coral Pacific salmon fuselage
+    { geo: new THREE.OctahedronGeometry(0.32, 0), color: pal.primary, scale: [0.46, 0.72, 2.25] },
+    // Silvery belly
+    { geo: new THREE.BoxGeometry(0.2, 0.12, 0.82), color: pal.secondary, pos: [0, -0.14, 0.05] },
+    // Olive-emerald spawning head & forked tail
+    { geo: new THREE.ConeGeometry(0.18, 0.34, 4), color: pal.accent, pos: [0, 0.02, 0.62], rot: [Math.PI / 2, 0, 0] },
+    { geo: new THREE.ConeGeometry(0.24, 0.38, 3), color: pal.accent, pos: [0, 0, -0.78], rot: [Math.PI / 2, 0, 0], scale: [0.3, 1.0, 1.0] },
+  ]);
+}
+
+function buildHeronGeometry(): THREE.BufferGeometry {
+  const pal = SPECIES_CONFIGS.heron.palette;
+  return mergeColoredParts([
+    // Tall stilt legs
+    { geo: new THREE.CylinderGeometry(0.035, 0.03, 0.95, 5), color: pal.accent, pos: [-0.12, 0.48, 0] },
+    { geo: new THREE.CylinderGeometry(0.035, 0.03, 0.95, 5), color: pal.accent, pos: [0.12, 0.48, 0] },
+    // Slate-blue body
+    { geo: new THREE.BoxGeometry(0.42, 0.38, 0.86), color: pal.primary, pos: [0, 1.08, -0.04], rot: [-0.15, 0, 0] },
+    // S-curved white neck & crown
+    { geo: new THREE.CylinderGeometry(0.08, 0.11, 0.68, 5), color: pal.secondary, pos: [0, 1.48, 0.32], rot: [0.22, 0, 0] },
+    { geo: new THREE.BoxGeometry(0.18, 0.16, 0.24), color: pal.secondary, pos: [0, 1.82, 0.44] },
+    // Long golden dagger bill
+    { geo: new THREE.ConeGeometry(0.05, 0.44, 4), color: pal.accent, pos: [0, 1.8, 0.74], rot: [Math.PI / 2, 0, 0] },
+  ]);
+}
+
+function buildDuckGeometry(): THREE.BufferGeometry {
+  const pal = SPECIES_CONFIGS.duck.palette;
+  return mergeColoredParts([
+    { geo: new THREE.BoxGeometry(0.38, 0.28, 0.64), color: pal.primary, pos: [0, 0.16, 0] },
+    // Emerald head
+    { geo: new THREE.BoxGeometry(0.22, 0.22, 0.24), color: pal.secondary, pos: [0, 0.36, 0.28] },
+    // Golden bill
+    { geo: new THREE.BoxGeometry(0.12, 0.07, 0.18), color: pal.accent, pos: [0, 0.32, 0.46] },
+    // Tail tuft
+    { geo: new THREE.ConeGeometry(0.12, 0.22, 4), color: pal.primary, pos: [0, 0.24, -0.38], rot: [-0.6, 0, 0] },
+  ]);
+}
+
+function buildEagleGeometry(): THREE.BufferGeometry {
+  const pal = SPECIES_CONFIGS.eagle.palette;
+  return mergeColoredParts([
+    // Chocolate-brown body
+    { geo: new THREE.BoxGeometry(0.5, 0.42, 1.35), color: pal.primary, pos: [0, 0, 0] },
+    // Iconic snowy white head & tail fan
+    { geo: new THREE.BoxGeometry(0.36, 0.34, 0.42), color: pal.secondary, pos: [0, 0.08, 0.82] },
+    { geo: new THREE.BoxGeometry(0.56, 0.08, 0.48), color: pal.secondary, pos: [0, 0.02, -0.88] },
+    // Hooked golden beak
+    { geo: new THREE.ConeGeometry(0.09, 0.24, 4), color: pal.accent, pos: [0, 0.04, 1.12], rot: [Math.PI / 2 + 0.25, 0, 0] },
+    // Broad soaring wingspan
+    { geo: new THREE.BoxGeometry(3.4, 0.1, 0.72), color: pal.primary, pos: [0, 0.08, 0.06] },
+  ]);
+}
+
+function buildWoodpeckerGeometry(): THREE.BufferGeometry {
+  const pal = SPECIES_CONFIGS.woodpecker.palette;
+  return mergeColoredParts([
+    { geo: new THREE.BoxGeometry(0.2, 0.34, 0.24), color: pal.primary, pos: [0, 0, 0] },
+    { geo: new THREE.BoxGeometry(0.22, 0.18, 0.14), color: pal.secondary, pos: [0, 0.04, 0.08] },
+    // Bright crimson crest
+    { geo: new THREE.ConeGeometry(0.08, 0.18, 4), color: pal.accent, pos: [0, 0.24, 0.04], rot: [-0.25, 0, 0] },
+    // Chisel beak
+    { geo: new THREE.ConeGeometry(0.035, 0.18, 4), color: pal.secondary, pos: [0, 0.16, 0.2], rot: [Math.PI / 2, 0, 0] },
+  ]);
+}
+
+function buildInsectGeometry(): THREE.BufferGeometry {
+  const pal = SPECIES_CONFIGS.insect.palette;
+  return mergeColoredParts([
+    // Slender iridescent body / glowing abdomen
+    { geo: new THREE.OctahedronGeometry(0.09, 0), color: pal.secondary, scale: [0.65, 0.65, 1.9] },
+    // Swept gossamer wings
+    { geo: new THREE.BoxGeometry(0.34, 0.02, 0.09), color: pal.primary, pos: [0, 0.03, 0.02] },
+  ]);
+}
+
 export function WildlifeRenderer() {
   const bearRef = useRef<THREE.InstancedMesh>(null);
   const orcaRef = useRef<THREE.InstancedMesh>(null);
@@ -335,6 +440,14 @@ export function WildlifeRenderer() {
   const otterRef = useRef<THREE.InstancedMesh>(null);
   const gullRef = useRef<THREE.InstancedMesh>(null);
   const sealRef = useRef<THREE.InstancedMesh>(null);
+  const goatRef = useRef<THREE.InstancedMesh>(null);
+  const dipperRef = useRef<THREE.InstancedMesh>(null);
+  const salmonRef = useRef<THREE.InstancedMesh>(null);
+  const heronRef = useRef<THREE.InstancedMesh>(null);
+  const duckRef = useRef<THREE.InstancedMesh>(null);
+  const eagleRef = useRef<THREE.InstancedMesh>(null);
+  const woodpeckerRef = useRef<THREE.InstancedMesh>(null);
+  const insectRef = useRef<THREE.InstancedMesh>(null);
   const splashRef = useRef<THREE.InstancedMesh>(null);
 
   const simQuality = useGameStore(state => state.settings.quality.simulation);
@@ -351,6 +464,14 @@ export function WildlifeRenderer() {
     otter: -1,
     gull: -1,
     seal: -1,
+    goat: -1,
+    dipper: -1,
+    salmon: -1,
+    heron: -1,
+    duck: -1,
+    eagle: -1,
+    woodpecker: -1,
+    insect: -1,
     splash: -1,
   });
 
@@ -381,8 +502,17 @@ export function WildlifeRenderer() {
     otterGeo,
     gullGeo,
     sealGeo,
+    goatGeo,
+    dipperGeo,
+    salmonGeo,
+    heronGeo,
+    duckGeo,
+    eagleGeo,
+    woodpeckerGeo,
+    insectGeo,
     splashGeo,
     wildlifeMat,
+    insectMat,
     splashMat,
   } = useMemo(() => {
     const sGeo = new THREE.RingGeometry(0.42, 0.62, 12);
@@ -398,12 +528,25 @@ export function WildlifeRenderer() {
       otterGeo: buildOtterGeometry(),
       gullGeo: buildGullGeometry(),
       sealGeo: buildSealGeometry(),
+      goatGeo: buildGoatGeometry(),
+      dipperGeo: buildDipperGeometry(),
+      salmonGeo: buildSalmonGeometry(),
+      heronGeo: buildHeronGeometry(),
+      duckGeo: buildDuckGeometry(),
+      eagleGeo: buildEagleGeometry(),
+      woodpeckerGeo: buildWoodpeckerGeometry(),
+      insectGeo: buildInsectGeometry(),
       splashGeo: sGeo,
       wildlifeMat: createMaterial(
         getGraphicsConfig().usePhysicalWaterMat
           ? { vertexColors: true, roughness: 0.75 }
           : { vertexColors: true }
       ),
+      // Unlit basic material so dusk/night fireflies glow warmly against dark wetlands!
+      insectMat: new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        color: '#ffffff',
+      }),
       splashMat: createMaterial({
         color: '#E0F2FE',
         transparent: true,
@@ -429,6 +572,14 @@ export function WildlifeRenderer() {
       otterRef.current,
       gullRef.current,
       sealRef.current,
+      goatRef.current,
+      dipperRef.current,
+      salmonRef.current,
+      heronRef.current,
+      duckRef.current,
+      eagleRef.current,
+      woodpeckerRef.current,
+      insectRef.current,
       splashRef.current,
     ];
     for (let i = 0; i < meshes.length; i++) {
@@ -454,13 +605,43 @@ export function WildlifeRenderer() {
           otterGeo.dispose();
           gullGeo.dispose();
           sealGeo.dispose();
+          goatGeo.dispose();
+          dipperGeo.dispose();
+          salmonGeo.dispose();
+          heronGeo.dispose();
+          duckGeo.dispose();
+          eagleGeo.dispose();
+          woodpeckerGeo.dispose();
+          insectGeo.dispose();
           splashGeo.dispose();
           wildlifeMat.dispose();
+          insectMat.dispose();
           splashMat.dispose();
         }
       });
     };
-  }, [bearGeo, orcaGeo, fishGeo, frogGeo, turtleGeo, otterGeo, gullGeo, sealGeo, splashGeo, wildlifeMat, splashMat]);
+  }, [
+    bearGeo,
+    orcaGeo,
+    fishGeo,
+    frogGeo,
+    turtleGeo,
+    otterGeo,
+    gullGeo,
+    sealGeo,
+    goatGeo,
+    dipperGeo,
+    salmonGeo,
+    heronGeo,
+    duckGeo,
+    eagleGeo,
+    woodpeckerGeo,
+    insectGeo,
+    splashGeo,
+    wildlifeMat,
+    insectMat,
+    splashMat,
+  ]);
 
   // Decoupled Fixed-TPS Wildlife Simulation Loop (15 TPS on Low/Med to avoid WaterRenderer 30 TPS collisions on Android)
   useEffect(() => {
@@ -481,6 +662,7 @@ export function WildlifeRenderer() {
 
         try {
           wildlifeEngine.setSimQuality(state.settings.quality.simulation);
+          wildlifeEngine.setTimeOfDay(state.timeOfDay);
           const dt = Math.min(1.0 / wildlifeTPS, 0.05);
           const focusPos = (state.gameState === 'bird_ride' && state.birdFocusPosition)
             ? state.birdFocusPosition
@@ -519,6 +701,15 @@ export function WildlifeRenderer() {
     const playerX = focusPos[0];
     const playerZ = focusPos[2];
 
+    // Shift insect material tint smoothly between daytime cyan dragonflies and dusk/night golden fireflies
+    const dusk = gState.timeOfDay >= 0.72 || gState.timeOfDay < 0.04;
+    if (dusk) {
+      const pulse = 0.8 + Math.sin(state.clock.elapsedTime * 5.0) * 0.2;
+      insectMat.color.setRGB(1.0 * pulse, 0.94 * pulse, 0.35 * pulse);
+    } else {
+      insectMat.color.setRGB(0.75, 0.96, 1.0);
+    }
+
     // Drain wildlife events into pooled splash rings & distance-attenuated otter hop audio
     const { items: events, count: eventCount } = wildlifeEngine.getEvents();
     const splashPool = splashPoolRef.current;
@@ -553,12 +744,12 @@ export function WildlifeRenderer() {
           ring.qw = _quat.w;
           ring.age = 0;
           ring.maxAge = ev.type === 'orca_breach' ? 1.1 : 0.65;
-          ring.maxRadius = ev.type === 'orca_breach' ? 4.2 : (ev.type === 'otter_hop' ? 1.9 : 1.1);
+          ring.maxRadius = ev.type === 'orca_breach' ? 4.2 : (ev.type === 'otter_hop' || ev.type === 'salmon_leap' || ev.type === 'eagle_stoop' ? 1.9 : 1.1);
           break;
         }
       }
-      // Play softened distance-attenuated river-hop audio for nearby otter hops
-      if (ev.type === 'otter_hop') {
+      // Play softened distance-attenuated river-hop audio for nearby otter hops or salmon dam leaps
+      if (ev.type === 'otter_hop' || ev.type === 'salmon_leap') {
         const dx = ev.x - playerX;
         const dz = ev.z - playerZ;
         const dist = Math.sqrt(dx * dx + dz * dz);
@@ -607,6 +798,14 @@ export function WildlifeRenderer() {
       updateSpeciesInstances(otterRef.current, wildlifeEngine.otters, SPECIES_CONFIGS.otter.radius, playerX, playerZ, viewDistSq, prevCounts, 'otter');
       updateSpeciesInstances(gullRef.current, wildlifeEngine.gulls, SPECIES_CONFIGS.gull.radius, playerX, playerZ, viewDistSq, prevCounts, 'gull');
       updateSpeciesInstances(sealRef.current, wildlifeEngine.seals, SPECIES_CONFIGS.seal.radius, playerX, playerZ, viewDistSq, prevCounts, 'seal');
+      updateSpeciesInstances(goatRef.current, wildlifeEngine.goats, SPECIES_CONFIGS.goat.radius, playerX, playerZ, viewDistSq, prevCounts, 'goat');
+      updateSpeciesInstances(dipperRef.current, wildlifeEngine.dippers, SPECIES_CONFIGS.dipper.radius, playerX, playerZ, viewDistSq, prevCounts, 'dipper');
+      updateSpeciesInstances(salmonRef.current, wildlifeEngine.salmon, SPECIES_CONFIGS.salmon.radius, playerX, playerZ, viewDistSq, prevCounts, 'salmon');
+      updateSpeciesInstances(heronRef.current, wildlifeEngine.herons, SPECIES_CONFIGS.heron.radius, playerX, playerZ, viewDistSq, prevCounts, 'heron');
+      updateSpeciesInstances(duckRef.current, wildlifeEngine.ducks, SPECIES_CONFIGS.duck.radius, playerX, playerZ, viewDistSq, prevCounts, 'duck');
+      updateSpeciesInstances(eagleRef.current, wildlifeEngine.eagles, SPECIES_CONFIGS.eagle.radius, playerX, playerZ, viewDistSq, prevCounts, 'eagle');
+      updateSpeciesInstances(woodpeckerRef.current, wildlifeEngine.woodpeckers, SPECIES_CONFIGS.woodpecker.radius, playerX, playerZ, viewDistSq, prevCounts, 'woodpecker');
+      updateSpeciesInstances(insectRef.current, wildlifeEngine.insects, SPECIES_CONFIGS.insect.radius, playerX, playerZ, viewDistSq, prevCounts, 'insect');
     }
 
     // Update splash wake rings (distance + frustum culled BEFORE matrix work, cached spawn normal)
@@ -665,6 +864,14 @@ export function WildlifeRenderer() {
       <instancedMesh ref={otterRef} args={[otterGeo, wildlifeMat, WILDLIFE_POOL_CAPS.otter]} frustumCulled={false} />
       <instancedMesh ref={gullRef} args={[gullGeo, wildlifeMat, WILDLIFE_POOL_CAPS.gull]} frustumCulled={false} />
       <instancedMesh ref={sealRef} args={[sealGeo, wildlifeMat, WILDLIFE_POOL_CAPS.seal]} frustumCulled={false} />
+      <instancedMesh ref={goatRef} args={[goatGeo, wildlifeMat, WILDLIFE_POOL_CAPS.goat]} frustumCulled={false} />
+      <instancedMesh ref={dipperRef} args={[dipperGeo, wildlifeMat, WILDLIFE_POOL_CAPS.dipper]} frustumCulled={false} />
+      <instancedMesh ref={salmonRef} args={[salmonGeo, wildlifeMat, WILDLIFE_POOL_CAPS.salmon]} frustumCulled={false} />
+      <instancedMesh ref={heronRef} args={[heronGeo, wildlifeMat, WILDLIFE_POOL_CAPS.heron]} frustumCulled={false} />
+      <instancedMesh ref={duckRef} args={[duckGeo, wildlifeMat, WILDLIFE_POOL_CAPS.duck]} frustumCulled={false} />
+      <instancedMesh ref={eagleRef} args={[eagleGeo, wildlifeMat, WILDLIFE_POOL_CAPS.eagle]} frustumCulled={false} />
+      <instancedMesh ref={woodpeckerRef} args={[woodpeckerGeo, wildlifeMat, WILDLIFE_POOL_CAPS.woodpecker]} frustumCulled={false} />
+      <instancedMesh ref={insectRef} args={[insectGeo, insectMat, WILDLIFE_POOL_CAPS.insect]} frustumCulled={false} />
       <instancedMesh ref={splashRef} args={[splashGeo, splashMat, MAX_SPLASH_RINGS]} frustumCulled={false} renderOrder={0} />
     </group>
   );

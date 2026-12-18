@@ -1,87 +1,73 @@
 import React, { useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { useGameStore } from '../store';
-import { Platform } from 'react-native';
 import * as THREE from 'three';
+import { useGameStore } from '../store';
 import { getGraphicsConfig } from '../utils/qualityTier';
+import { createSkyLightingState, evaluateSkyState } from '../utils/skyLighting';
 
-const envColorDay = new THREE.Color('#cfe4f2');
-const envColorNight = new THREE.Color('#111d2b');
+const _skyState = createSkyLightingState();
 
 export function LightingSystem() {
   const lightRef = useRef<THREE.DirectionalLight>(null);
+  const ambientRef = useRef<THREE.AmbientLight>(null);
+  const hemiRef = useRef<THREE.HemisphereLight>(null);
   const { gl } = useThree();
-  const updateTimeOfDay = useGameStore(state => state.updateTimeOfDay);
   const lastHourRef = useRef(-1);
 
-  // Manual tick for game loop time
   useFrame((state, delta) => {
     const gState = useGameStore.getState();
     if (gState.gameState === 'playing') {
       const dayLength = gState.dayLength || 300;
-      gState.timeOfDay = (gState.timeOfDay + delta / dayLength) % 1;
+      gState.timeOfDay = (gState.timeOfDay + Math.min(delta, 0.05) / dayLength) % 1;
     }
-    
+
     const timeOfDay = gState.timeOfDay;
-    // Discretize into 24 hours
     const currentHour = Math.floor(timeOfDay * 24);
-    const discreteTime = currentHour / 24;
-    
-    // Explicit static shadowing control (The 4.1 Optimization refactored natively to hourly jumps)
+
+    // Explicit static shadowing control: bake shadows once per discrete game hour
     if (gl.shadowMap) {
       gl.shadowMap.autoUpdate = false;
       if (currentHour !== lastHourRef.current) {
-          lastHourRef.current = currentHour;
-          gl.shadowMap.needsUpdate = true; // Instantly bake the shadow exactly once this hour
+        lastHourRef.current = currentHour;
+        gl.shadowMap.needsUpdate = true;
       }
     }
 
-    if (!lightRef.current) return;
+    evaluateSkyState(timeOfDay, _skyState);
 
-    // Time of day logic (0 to 1)
-    // 0-0.75 is Day. 0.75-0.85 Dusk. 0.85-0.95 Night. 0.95-1.0 Dawn.
-    
-    let sunAngle = 0;
-    let intensity = 1.5;
-    
-    if (discreteTime < 0.75) {
-        // Day orbital sweep
-        const dayProgress = discreteTime / 0.75; // 0 to 1
-        sunAngle = Math.PI * dayProgress;
-        intensity = 1.5;
-    } else if (discreteTime < 0.85) {
-        // Dusk transition fading out
-        const duskProgress = (discreteTime - 0.75) / 0.10;
-        sunAngle = Math.PI + (Math.PI / 4) * duskProgress; 
-        intensity = Math.max(0.1, 1.5 * (1 - duskProgress));
-    } else if (discreteTime < 0.95) {
-        // Deep Night
-        sunAngle = Math.PI * 1.5;
-        intensity = 0.1;
-    } else {
-        // Dawn transition arriving
-        const dawnProgress = (discreteTime - 0.95) / 0.05;
-        sunAngle = - (Math.PI / 4) * (1 - dawnProgress);
-        intensity = 0.1 + (1.4 * dawnProgress);
+    // Track visible Sun by day/dawn/dusk, and Moon at night
+    const activeDir = _skyState.nightFactor > 0.65 ? _skyState.moonDir : _skyState.sunDir;
+    const radius = 75;
+    if (lightRef.current) {
+      lightRef.current.position.set(
+        activeDir.x * radius,
+        Math.max(8, activeDir.y * radius),
+        activeDir.z * radius + 15
+      );
+      lightRef.current.color.copy(_skyState.lightColor);
+      lightRef.current.intensity = _skyState.sunIntensity;
     }
 
-    // Map angle to X/Y trajectory
-    const radius = 60;
-    const x = Math.cos(sunAngle) * radius;
-    const y = Math.max(0, Math.sin(sunAngle) * radius);
-    const z = Math.cos(sunAngle) * (radius / 2); // Slight Z wobble offset
-    
-    lightRef.current.position.set(x, y + 10, z + 20);
-    lightRef.current.intensity = intensity;
-    
-    // Smoothly interpolate background & fog colors in harmony with SkyDome across all tiers
-    const dayBlend = Math.min(1, intensity / 1.5);
+    if (ambientRef.current) {
+      const gfx = getGraphicsConfig();
+      ambientRef.current.intensity = gfx.shadowsEnabled
+        ? _skyState.ambientIntensity
+        : _skyState.ambientIntensity + 0.22;
+    }
+
+    if (hemiRef.current) {
+      hemiRef.current.color.copy(_skyState.hemiSkyColor);
+      hemiRef.current.groundColor.copy(_skyState.hemiGroundColor);
+      hemiRef.current.intensity = _skyState.hemiIntensity;
+    }
+
+    // Harmonize scene background & fog with SkyDome horizon across dawn, day, dusk & night
     const bg = state.scene.background;
     if (bg instanceof THREE.Color) {
-      bg.lerpColors(envColorNight, envColorDay, dayBlend);
+      bg.copy(_skyState.fogColor);
     }
     if (state.scene.fog) {
-      state.scene.fog.color.lerpColors(envColorNight, envColorDay, dayBlend);
+      state.scene.fog.color.copy(_skyState.fogColor);
     }
   });
 
@@ -89,7 +75,11 @@ export function LightingSystem() {
 
   return (
     <>
-      <ambientLight intensity={gfxConfig.shadowsEnabled ? 0.3 : 0.6} />
+      <ambientLight ref={ambientRef} intensity={gfxConfig.shadowsEnabled ? 0.26 : 0.48} />
+      <hemisphereLight
+        ref={hemiRef}
+        args={['#9ac9f0', '#4a5f38', 0.55]}
+      />
       <directionalLight
         ref={lightRef}
         castShadow={gfxConfig.shadowsEnabled}
