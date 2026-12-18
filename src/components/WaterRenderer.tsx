@@ -10,14 +10,22 @@ import { reportWaterTickCost } from './PerfOverlay';
 export function WaterRenderer() {
   const meshRef = useRef<THREE.Mesh>(null);
   const geoRef = useRef<THREE.PlaneGeometry>(null);
-  
+  const graphicsQuality = useGameStore(state => state.settings.quality.graphics);
+  const renderQuality = useGameStore(state => state.settings.quality.rendering);
+
+  // Stride water mesh 2x on low render tier (4x fewer water triangles, identical physics!)
+  const stride = renderQuality === 'low' ? 2 : 1;
+  const gridSegs = Math.floor((WATER_SIZE - 1) / stride);
+
   const geo = useMemo(() => {
-    // Create a plane with WATER_SIZE x WATER_SIZE vertices
-    const g = new THREE.PlaneGeometry(WATER_SIZE - 1, WATER_SIZE - 1, WATER_SIZE - 1, WATER_SIZE - 1);
+    const span = gridSegs * stride;
+    const g = new THREE.PlaneGeometry(span, span, gridSegs, gridSegs);
     g.rotateX(-Math.PI / 2);
-    g.translate(-0.5, 0, -0.5); // Center the grid on the integer coordinates
+    // Align strided grid center with WaterEngine integer coordinates
+    const halfOffset = (WATER_SIZE - 1 - span) * 0.5;
+    g.translate(-0.5 - halfOffset, 0, -0.5 - halfOffset);
     return g;
-  }, []);
+  }, [gridSegs, stride]);
 
   // Decoupled Physics Loop: Runs at a fixed TPS independent of the render thread.
   // On low/medium sim quality, uses banded updates to spread work across ticks.
@@ -77,7 +85,7 @@ export function WaterRenderer() {
        
     if (meshRef.current && geoRef.current) {
       const renderConfig = getRenderConfig();
-      const doNormals = renderConfig.computeWaterNormals;
+      const doNormals = renderConfig.computeWaterNormals && stride === 1;
 
       // On Low/Medium tiers (no per-frame ripple/normals), only upload vertex positions
       // when the decoupled water physics tick has actually updated RenderY.
@@ -90,9 +98,21 @@ export function WaterRenderer() {
 
         const pos = geoRef.current.attributes.position.array as Float32Array;
         const renderY = waterEngine.RenderY;
-        const total = WATER_SIZE * WATER_SIZE;
-        for (let i = 0; i < total; i++) {
-          pos[i * 3 + 1] = renderY[i];
+        const vertsPerRow = gridSegs + 1;
+        if (stride === 1) {
+          const total = WATER_SIZE * WATER_SIZE;
+          for (let i = 0; i < total; i++) {
+            pos[i * 3 + 1] = renderY[i];
+          }
+        } else {
+          let vIdx = 0;
+          for (let gz = 0; gz < vertsPerRow; gz++) {
+            const rowBase = gz * stride * WATER_SIZE;
+            for (let gx = 0; gx < vertsPerRow; gx++) {
+              pos[vIdx * 3 + 1] = renderY[rowBase + gx * stride];
+              vIdx++;
+            }
+          }
         }
         geoRef.current.attributes.position.needsUpdate = true;
         return;
@@ -100,9 +120,6 @@ export function WaterRenderer() {
 
       lastRenderStamp.current = waterEngine.renderStamp;
 
-      // Snap mesh to the origin of the water engine grid.
-      // Since PlaneGeometry is 159 wide, its local vertices start at -79.5.
-      // To align with the terrain's pure integer grid (e.g. -80.0), we offset by -0.5.
       meshRef.current.position.x = waterEngine.originX - 0.5;
       meshRef.current.position.z = waterEngine.originZ - 0.5;
       
@@ -148,8 +165,6 @@ export function WaterRenderer() {
         }
       }
       
-      // Analytical normals: for a regular grid, normal = cross(dz, dx) of height differences.
-      // Skip dry buried cells (renderY <= -99) to avoid 20,000+ redundant Math.sqrt calls.
       const shouldCompute = renderConfig.waterNormalSkipFrames === 0 ||
         (Math.floor(time * 60) % (renderConfig.waterNormalSkipFrames + 1) === 0);
       if (shouldCompute) {
@@ -187,10 +202,12 @@ export function WaterRenderer() {
     }
   });
 
+  const usePhysical = graphicsQuality === 'high' && getGraphicsConfig().usePhysicalWaterMat;
+
   return (
     <mesh ref={meshRef} receiveShadow>
-      <bufferGeometry ref={geoRef} attach="geometry" {...geo} />
-      {getGraphicsConfig().usePhysicalWaterMat ? (
+      <bufferGeometry key={`water_${gridSegs}`} ref={geoRef} attach="geometry" {...geo} />
+      {usePhysical ? (
         <meshPhysicalMaterial 
           color="#4da6ff" 
           transparent 
@@ -205,7 +222,7 @@ export function WaterRenderer() {
           color="#4da6ff" 
           transparent 
           opacity={0.8} 
-          side={THREE.DoubleSide} 
+          side={renderQuality === 'low' ? THREE.FrontSide : THREE.DoubleSide} 
         />
       )}
     </mesh>

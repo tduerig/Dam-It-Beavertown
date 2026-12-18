@@ -243,11 +243,15 @@ export function Game() {
           key={canvasKey}
           {...({ pointerEvents: 'none' } as any)}
           style={{ pointerEvents: 'none' }}
+          dpr={[1, gfx.dprMax]}
           shadows={gfx.shadowsEnabled}
           camera={{ position: [0, 10, 20], fov: 60 }}
           gl={{
             antialias: gfx.antiAlias,
-            preserveDrawingBuffer: Platform.OS === 'web',
+            preserveDrawingBuffer:
+              Platform.OS === 'web' &&
+              typeof window !== 'undefined' &&
+              !!window.location?.search?.includes('capture=1'),
             powerPreference: 'high-performance',
             failIfMajorPerformanceCaveat: false,
           }}

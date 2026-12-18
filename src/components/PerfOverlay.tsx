@@ -57,7 +57,7 @@ export function PerfProbe() {
     const dt = now - lastTime.current;
     lastTime.current = now;
 
-    if (dt > 0 && dt < 250) {
+    if (dt > 0 && dt < 2000) {
       _frameTimeMs = dt;
       _frameTimes[_frameIdx % FPS_BUFFER_SIZE] = dt;
       _frameIdx++;

@@ -91,6 +91,7 @@ export function SkyDome() {
       fragmentShader: SKY_FRAGMENT_SHADER,
       side: THREE.BackSide,
       fog: false,
+      depthTest: true,
       depthWrite: false,
       uniforms: {
         uHorizonColor: { value: new THREE.Color('#cfe4f2') },
@@ -149,7 +150,7 @@ export function SkyDome() {
       geometry={geometry}
       material={material}
       frustumCulled={false}
-      renderOrder={-10}
+      renderOrder={1}
     />
   );
 }

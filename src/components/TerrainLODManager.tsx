@@ -343,16 +343,19 @@ function MergedTerrainRing({ minRadius, maxRadius, segments }: RingProps) {
 }
 
 export function TerrainLODManager() {
+  const renderQuality = useGameStore(state => state.settings.quality.rendering);
   const viewDistance = getRenderConfig().chunkViewDistance;
+  const ring0Segs = renderQuality === 'low' ? 24 : 40;
+  const ring1Segs = renderQuality === 'low' ? 12 : 20;
 
   return (
     <group>
-      <MergedTerrainRing minRadius={0} maxRadius={1} segments={40} />
+      <MergedTerrainRing key={`r0_${ring0Segs}`} minRadius={0} maxRadius={1} segments={ring0Segs} />
       {viewDistance >= 2 && (
-        <MergedTerrainRing minRadius={2} maxRadius={2} segments={20} />
+        <MergedTerrainRing key={`r1_${ring1Segs}`} minRadius={2} maxRadius={2} segments={ring1Segs} />
       )}
       {viewDistance >= 3 && (
-        <MergedTerrainRing minRadius={3} maxRadius={viewDistance} segments={10} />
+        <MergedTerrainRing key={`r2_${viewDistance}`} minRadius={3} maxRadius={viewDistance} segments={10} />
       )}
     </group>
   );

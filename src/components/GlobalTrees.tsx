@@ -37,11 +37,11 @@ const _branchPoolObjs = Array.from({ length: 8 }, () => new THREE.Object3D());
 const _frustum = new THREE.Frustum();
 const _projScreenMatrix = new THREE.Matrix4();
 const _chunkSphere = new THREE.Sphere(new THREE.Vector3(), CHUNK_SIZE * 0.75); // generous radius
-const _hiddenMatrix = new THREE.Matrix4().makeTranslation(0, -1000, 0).scale(new THREE.Vector3(0, 0, 0));
 
 export function GlobalTrees() {
   const trunkRef = useRef<THREE.InstancedMesh>(null);
   const leavesRef = useRef<THREE.InstancedMesh>(null);
+  const dissolvingLeavesRef = useRef<THREE.InstancedMesh>(null);
   const branchRef = useRef<THREE.InstancedMesh>(null);
   const stumpRef = useRef<THREE.InstancedMesh>(null);
 
@@ -50,10 +50,9 @@ export function GlobalTrees() {
   const floraStampsRef = useRef(new Map<string, number>());
   const leavesScalesRef = useRef(new Map<string, number>());
   const waterCheckCounter = useRef(0);
-  const lastTreeCount = useRef(-1);
 
   // Build shared geometry + materials exactly matching the old Chunk.tsx
-  const { trunkGeo, leavesGeo, trunkMat, leavesMat, branchGeo, stumpGeo, stumpMat } = useMemo(() => {
+  const { trunkGeo, leavesGeo, dissolvingLeavesGeo, trunkMat, intactLeavesMat, dissolvingLeavesMat, branchGeo, stumpGeo, stumpMat } = useMemo(() => {
     // ── Trunk ──
     const tGeo = new THREE.CylinderGeometry(0.4, 0.6, 4, 8);
     tGeo.setAttribute('aWhittle', new THREE.InstancedBufferAttribute(new Float32Array(MAX_TREES), 1));
@@ -111,12 +110,15 @@ export function GlobalTrees() {
     noiseTex.minFilter = THREE.LinearFilter;
     noiseTex.needsUpdate = true;
 
-    // ── Leaves ──
+    // ── Intact Leaves (fast FrontSide Early-Z, zero discard, zero texture fetch) ──
     const lGeo = new THREE.ConeGeometry(2.5, 5, 8);
-    lGeo.setAttribute('aDissolve', new THREE.InstancedBufferAttribute(new Float32Array(MAX_TREES), 1));
-    // Restored DoubleSide to eliminate shadow/normal artifacts on mobile
-    const lMat = createMaterial({ color: '#228B22', side: THREE.DoubleSide });
-    lMat.onBeforeCompile = (shader) => {
+    const intactMat = createMaterial({ color: '#228B22' });
+
+    // ── Dissolving Leaves (DoubleSide + noise discard, ONLY rendered for flooded/dissolving canopies) ──
+    const dlGeo = new THREE.ConeGeometry(2.5, 5, 8);
+    dlGeo.setAttribute('aDissolve', new THREE.InstancedBufferAttribute(new Float32Array(MAX_TREES), 1));
+    const dlMat = createMaterial({ color: '#228B22', side: THREE.DoubleSide });
+    dlMat.onBeforeCompile = (shader) => {
       shader.uniforms.tNoise = { value: noiseTex };
       shader.vertexShader = `
         attribute float aDissolve;
@@ -157,8 +159,8 @@ export function GlobalTrees() {
       );
     };
 
-    // ── Branches ──
-    const bGeo = new THREE.CylinderGeometry(0.1, 0.2, 1.5, 8);
+    // ── Branches (4-segment cylinder = 50% fewer tris; emitted only for flooded/bare big snags) ──
+    const bGeo = new THREE.CylinderGeometry(0.1, 0.2, 1.5, 4);
     // CRITICAL: MUST provide aWhittle attribute because it shares trunkMat. Missing this causes global WebGL corruption on Android!
     bGeo.setAttribute('aWhittle', new THREE.InstancedBufferAttribute(new Float32Array(MAX_TREES * NUM_BRANCHES), 1));
 
@@ -170,12 +172,14 @@ export function GlobalTrees() {
     const cullingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 500);
     tGeo.boundingSphere = cullingSphere;
     lGeo.boundingSphere = cullingSphere;
+    dlGeo.boundingSphere = cullingSphere;
     bGeo.boundingSphere = cullingSphere;
     sGeo.boundingSphere = cullingSphere;
 
     return {
       trunkGeo: tGeo, trunkMat: tMat,
-      leavesGeo: lGeo, leavesMat: lMat,
+      leavesGeo: lGeo, intactLeavesMat: intactMat,
+      dissolvingLeavesGeo: dlGeo, dissolvingLeavesMat: dlMat,
       branchGeo: bGeo,
       stumpGeo: sGeo, stumpMat: sMat,
     };
@@ -288,8 +292,13 @@ export function GlobalTrees() {
 
     if (!anyDirty) return;
 
-    // ── Gather all trees across VISIBLE chunks ──
-    let slot = 0;
+    // ── Gather all trees across VISIBLE chunks (compacted per mesh — zero hidden GPU instances) ──
+    let trunkSlot = 0;
+    let intactLeafSlot = 0;
+    let dissolveLeafSlot = 0;
+    let branchSlot = 0;
+    let stumpSlot = 0;
+    let totalVisited = 0;
     let chunkBit = 0;
     for (let dx = -viewDistance; dx <= viewDistance; dx++) {
       for (let dz = -viewDistance; dz <= viewDistance; dz++) {
@@ -311,7 +320,8 @@ export function GlobalTrees() {
         for (let ti = 0; ti < trees.length; ti++) {
           const tree = trees[ti];
           if (!TREE_TYPES.has(tree.type)) continue;
-          if (slot >= MAX_TREES) break;
+          if (totalVisited >= MAX_TREES) break;
+          totalVisited++;
 
           const isBig = tree.type === 'big';
           const isSapling = tree.type === 'sapling';
@@ -321,43 +331,29 @@ export function GlobalTrees() {
           const isFelled = currentSticks <= 0;
           const whittleScale = currentSticks / maxSticks;
 
-          // ── aWhittle attribute ──
-          if (slot < MAX_TREES && !isFelled) {
-            trunkGeo.attributes.aWhittle.setX(slot, whittleScale);
-          }
-
           if (isFelled) {
-            // Hide trunk + leaves + branches
-            trunkRef.current!.setMatrixAt(slot, _hiddenMatrix);
-            leavesRef.current!.setMatrixAt(slot, _hiddenMatrix);
-            if (branchRef.current) {
-              for (let bIdx = 0; bIdx < NUM_BRANCHES; bIdx++) {
-                branchRef.current!.setMatrixAt(slot * NUM_BRANCHES + bIdx, _hiddenMatrix);
-              }
-            }
-            // Show stump (world-space position)
-            if (stumpRef.current) {
+            // Show stump (world-space position) only for felled trees
+            if (stumpRef.current && stumpSlot < MAX_TREES) {
               _dummy.position.set(tree.position[0], tree.position[1] + (0.25 * scale), tree.position[2]);
               _dummy.scale.set(scale, scale, scale);
               _dummy.rotation.set(0, 0, 0);
               _dummy.updateMatrix();
-              stumpRef.current!.setMatrixAt(slot, _dummy.matrix);
+              stumpRef.current.setMatrixAt(stumpSlot, _dummy.matrix);
+              stumpSlot++;
             }
-            slot++;
             continue;
           }
 
-          // ── Stump hide (tree is alive) ──
-          if (stumpRef.current) {
-            stumpRef.current!.setMatrixAt(slot, _hiddenMatrix);
-          }
-
           // ── Trunk (world-space position) ──
-          _dummy.position.set(tree.position[0], tree.position[1] + (2 * scale), tree.position[2]);
-          _dummy.scale.set(scale, scale, scale);
-          _dummy.rotation.set(0, 0, 0);
-          _dummy.updateMatrix();
-          trunkRef.current!.setMatrixAt(slot, _dummy.matrix);
+          if (trunkSlot < MAX_TREES) {
+            trunkGeo.attributes.aWhittle.setX(trunkSlot, whittleScale);
+            _dummy.position.set(tree.position[0], tree.position[1] + (2 * scale), tree.position[2]);
+            _dummy.scale.set(scale, scale, scale);
+            _dummy.rotation.set(0, 0, 0);
+            _dummy.updateMatrix();
+            trunkRef.current!.setMatrixAt(trunkSlot, _dummy.matrix);
+            trunkSlot++;
+          }
 
           // ── Flooding check ──
           const waterHeight = waterEngine.getSurfaceHeight(tree.position[0], tree.position[2]);
@@ -375,74 +371,75 @@ export function GlobalTrees() {
           leavesScalesRef.current.set(tree.id, currentLeavesScale);
           if (currentLeavesScale > 0 && currentLeavesScale < 1) keepAnimating = true;
 
-          if (slot < MAX_TREES) {
-            leavesGeo.attributes.aDissolve.setX(slot, currentLeavesScale);
-          }
-          _dummy.scale.set(scale, scale, scale);
-          _dummy.updateMatrix();
-          leavesRef.current!.setMatrixAt(slot, _dummy.matrix);
-
-          // ── Branches (only for big trees) ──
-          if (branchRef.current) {
-            if (isBig) {
-              _treePoolObj.position.set(tree.position[0], tree.position[1] + (2 * scale), tree.position[2]);
-              _treePoolObj.scale.set(scale, scale, scale);
-              _treePoolObj.rotation.set(0, 0, 0);
-              _treePoolObj.updateMatrix();
-              _treePoolObj.updateMatrixWorld(true);
-
-              BRANCH_CONFIGS.forEach((config, bIdx) => {
-                const b = _branchPoolObjs[bIdx];
-                b.position.set(config.pos[0] / 2.8, config.pos[1] / 2.8, config.pos[2] / 2.8);
-                b.quaternion.set(config.quat[0], config.quat[1], config.quat[2], config.quat[3]);
-                const branchScale = config.scale[0] * (0.1 + 0.9 * (1 - currentLeavesScale));
-                b.scale.set(branchScale, branchScale, branchScale);
-                b.updateMatrix();
-                b.matrixWorld.multiplyMatrices(_treePoolObj.matrixWorld, b.matrix);
-                branchRef.current!.setMatrixAt(slot * NUM_BRANCHES + bIdx, b.matrixWorld);
-              });
-            } else {
-              // Hide branches for small / sapling trees
-              for (let bIdx = 0; bIdx < NUM_BRANCHES; bIdx++) {
-                branchRef.current!.setMatrixAt(slot * NUM_BRANCHES + bIdx, _hiddenMatrix);
-              }
+          if (currentLeavesScale >= 0.99) {
+            // Intact healthy canopy → fast FrontSide Early-Z mesh (no discard, no noise texture)
+            if (intactLeafSlot < MAX_TREES) {
+              _dummy.scale.set(scale, scale, scale);
+              _dummy.updateMatrix();
+              leavesRef.current!.setMatrixAt(intactLeafSlot, _dummy.matrix);
+              intactLeafSlot++;
+            }
+          } else if (currentLeavesScale > 0.001) {
+            // Actively dissolving flooded canopy → DoubleSide + discard noise mesh
+            if (dissolvingLeavesRef.current && dissolveLeafSlot < MAX_TREES) {
+              dissolvingLeavesGeo.attributes.aDissolve.setX(dissolveLeafSlot, currentLeavesScale);
+              _dummy.scale.set(scale, scale, scale);
+              _dummy.updateMatrix();
+              dissolvingLeavesRef.current.setMatrixAt(dissolveLeafSlot, _dummy.matrix);
+              dissolveLeafSlot++;
             }
           }
 
-          slot++;
+          // ── Branches (only for big trees whose canopy is dissolving or bare snags) ──
+          if (branchRef.current && isBig && currentLeavesScale < 0.99 && branchSlot + NUM_BRANCHES <= MAX_TREES * NUM_BRANCHES) {
+            _treePoolObj.position.set(tree.position[0], tree.position[1] + (2 * scale), tree.position[2]);
+            _treePoolObj.scale.set(scale, scale, scale);
+            _treePoolObj.rotation.set(0, 0, 0);
+            _treePoolObj.updateMatrix();
+            _treePoolObj.updateMatrixWorld(true);
+
+            for (let bIdx = 0; bIdx < NUM_BRANCHES; bIdx++) {
+              const config = BRANCH_CONFIGS[bIdx];
+              const b = _branchPoolObjs[bIdx];
+              b.position.set(config.pos[0] / 2.8, config.pos[1] / 2.8, config.pos[2] / 2.8);
+              b.quaternion.set(config.quat[0], config.quat[1], config.quat[2], config.quat[3]);
+              const branchScale = config.scale[0] * (0.1 + 0.9 * (1 - currentLeavesScale));
+              b.scale.set(branchScale, branchScale, branchScale);
+              b.updateMatrix();
+              b.matrixWorld.multiplyMatrices(_treePoolObj.matrixWorld, b.matrix);
+              branchRef.current.setMatrixAt(branchSlot++, b.matrixWorld);
+            }
+          }
         }
-        if (slot >= MAX_TREES) break;
+        if (totalVisited >= MAX_TREES) break;
       }
-      if (slot >= MAX_TREES) break;
+      if (totalVisited >= MAX_TREES) break;
     }
 
-    // ── Hide unused tail instances ──
-    for (let i = slot; i < (lastTreeCount.current > slot ? lastTreeCount.current : slot); i++) {
-      trunkRef.current!.setMatrixAt(i, _hiddenMatrix);
-      leavesRef.current!.setMatrixAt(i, _hiddenMatrix);
-      if (stumpRef.current) stumpRef.current!.setMatrixAt(i, _hiddenMatrix);
-      if (branchRef.current) {
-        for (let bIdx = 0; bIdx < NUM_BRANCHES; bIdx++) {
-          branchRef.current!.setMatrixAt(i * NUM_BRANCHES + bIdx, _hiddenMatrix);
-        }
-      }
-    }
+    // Set counts to exact active instances — zero hidden dummy geometry submitted to GPU
+    trunkRef.current.count = trunkSlot;
+    leavesRef.current.count = intactLeafSlot;
+    if (dissolvingLeavesRef.current) dissolvingLeavesRef.current.count = dissolveLeafSlot;
+    if (stumpRef.current) stumpRef.current.count = stumpSlot;
+    if (branchRef.current) branchRef.current.count = branchSlot;
 
-    // Set counts to exactly the active tree count
-    trunkRef.current.count = slot;
-    leavesRef.current.count = slot;
-    if (stumpRef.current) stumpRef.current.count = slot;
-    if (branchRef.current) branchRef.current.count = slot * NUM_BRANCHES;
-    lastTreeCount.current = slot;
-
-    // Flag GPU uploads
-    trunkRef.current.instanceMatrix.needsUpdate = true;
-    leavesRef.current.instanceMatrix.needsUpdate = true;
-    if (branchRef.current) branchRef.current.instanceMatrix.needsUpdate = true;
-    if (stumpRef.current) stumpRef.current.instanceMatrix.needsUpdate = true;
-    if (slot > 0) {
+    // Flag GPU uploads only when instances exist
+    if (trunkSlot > 0) {
+      trunkRef.current.instanceMatrix.needsUpdate = true;
       trunkGeo.attributes.aWhittle.needsUpdate = true;
-      leavesGeo.attributes.aDissolve.needsUpdate = true;
+    }
+    if (intactLeafSlot > 0) {
+      leavesRef.current.instanceMatrix.needsUpdate = true;
+    }
+    if (dissolveLeafSlot > 0 && dissolvingLeavesRef.current) {
+      dissolvingLeavesRef.current.instanceMatrix.needsUpdate = true;
+      dissolvingLeavesGeo.attributes.aDissolve.needsUpdate = true;
+    }
+    if (branchSlot > 0 && branchRef.current) {
+      branchRef.current.instanceMatrix.needsUpdate = true;
+    }
+    if (stumpSlot > 0 && stumpRef.current) {
+      stumpRef.current.instanceMatrix.needsUpdate = true;
     }
 
     // If dissolving in progress, force re-render next frame
@@ -454,7 +451,8 @@ export function GlobalTrees() {
   return (
     <group>
       <instancedMesh ref={trunkRef} args={[trunkGeo, trunkMat, MAX_TREES]} castShadow receiveShadow frustumCulled={false} />
-      <instancedMesh ref={leavesRef} args={[leavesGeo, leavesMat, MAX_TREES]} castShadow receiveShadow frustumCulled={false} />
+      <instancedMesh ref={leavesRef} args={[leavesGeo, intactLeavesMat, MAX_TREES]} castShadow receiveShadow frustumCulled={false} />
+      <instancedMesh ref={dissolvingLeavesRef} args={[dissolvingLeavesGeo, dissolvingLeavesMat, MAX_TREES]} castShadow receiveShadow frustumCulled={false} />
       <instancedMesh ref={branchRef} args={[branchGeo, trunkMat, MAX_TREES * NUM_BRANCHES]} castShadow receiveShadow frustumCulled={false} />
       <instancedMesh ref={stumpRef} args={[stumpGeo, stumpMat, MAX_TREES]} castShadow receiveShadow frustumCulled={false} />
     </group>
