@@ -6,7 +6,7 @@ import { CHUNK_SIZE } from '../utils/terrain';
 import { waterEngine } from '../utils/WaterEngine';
 import { getSimConfig, getGraphicsConfig, getRenderConfig, createMaterial, updateCachedConfigs } from '../utils/qualityTier';
 import { wildlifeEngine, WildlifeEntity } from '../utils/wildlifeEngine';
-import { SPECIES_CONFIGS, WILDLIFE_POOL_CAPS } from '../utils/wildlifeConfig';
+import { SPECIES_CONFIGS, WILDLIFE_POOL_CAPS, WildlifeSpeciesId } from '../utils/wildlifeConfig';
 import { soundEngine } from '../utils/SoundEngine';
 import { reportWildlifeTickCost } from './PerfOverlay';
 
@@ -430,6 +430,61 @@ function buildInsectGeometry(): THREE.BufferGeometry {
     { geo: new THREE.BoxGeometry(0.34, 0.02, 0.09), color: pal.primary, pos: [0, 0.03, 0.02] },
   ]);
 }
+
+/**
+ * Playable Beaver hero geometry (exact proportions from src/components/Beaver.tsx,
+ * rotated to canonical +Z forward so all Bestiary Studio models share one heading).
+ */
+export function buildBeaverGeometry(): THREE.BufferGeometry {
+  const geo = mergeColoredParts([
+    // Body
+    { geo: new THREE.BoxGeometry(1.2, 1.1, 1.6), color: '#8B4513', pos: [0, 0.55, 0] },
+    // Head base (offset [0, 0.6, -0.8] relative to body center)
+    { geo: new THREE.BoxGeometry(0.9, 0.9, 0.9), color: '#A0522D', pos: [0, 1.15, -0.8] },
+    // Ears
+    { geo: new THREE.SphereGeometry(0.2, 8, 8), color: '#5C4033', pos: [-0.4, 1.6, -0.8] },
+    { geo: new THREE.SphereGeometry(0.2, 8, 8), color: '#5C4033', pos: [0.4, 1.6, -0.8] },
+    // Eyes
+    { geo: new THREE.SphereGeometry(0.08, 8, 8), color: '#111827', pos: [-0.25, 1.35, -1.25] },
+    { geo: new THREE.SphereGeometry(0.08, 8, 8), color: '#111827', pos: [0.25, 1.35, -1.25] },
+    // Snout / nose
+    { geo: new THREE.BoxGeometry(0.4, 0.3, 0.2), color: '#3E2723', pos: [0, 1.15, -1.3] },
+    // Iconic buck teeth
+    { geo: new THREE.BoxGeometry(0.12, 0.25, 0.05), color: '#FFFFFF', pos: [-0.08, 0.95, -1.35] },
+    { geo: new THREE.BoxGeometry(0.12, 0.25, 0.05), color: '#FFFFFF', pos: [0.08, 0.95, -1.35] },
+    // Front paws / arms
+    { geo: new THREE.BoxGeometry(0.2, 0.5, 0.2), color: '#5C4033', pos: [-0.65, 0.25, -0.5] },
+    { geo: new THREE.BoxGeometry(0.2, 0.5, 0.2), color: '#5C4033', pos: [0.65, 0.25, -0.5] },
+    // Flat paddle tail (angled slightly down behind body)
+    { geo: new THREE.CylinderGeometry(0.5, 0.5, 1.2, 16), color: '#2F4F4F', pos: [0, 0.22, 1.38], rot: [Math.PI / 2 - 0.2, 0, 0], scale: [1, 1, 0.15] },
+  ]);
+  geo.rotateY(Math.PI);
+  return geo;
+}
+
+/**
+ * Exhaustive geometry builder registry keyed by WildlifeSpeciesId.
+ * Adding a new species to WildlifeSpeciesId automatically requires registering
+ * its geometry builder here, keeping both the live game and Bestiary Studio in sync.
+ */
+export const WILDLIFE_GEOMETRY_BUILDERS: Record<WildlifeSpeciesId, () => THREE.BufferGeometry> = {
+  bear: buildBearGeometry,
+  orca: buildOrcaGeometry,
+  fish: buildFishGeometry,
+  frog: buildFrogGeometry,
+  turtle: buildTurtleGeometry,
+  otter: buildOtterGeometry,
+  gull: buildGullGeometry,
+  seal: buildSealGeometry,
+  goat: buildGoatGeometry,
+  dipper: buildDipperGeometry,
+  salmon: buildSalmonGeometry,
+  heron: buildHeronGeometry,
+  duck: buildDuckGeometry,
+  eagle: buildEagleGeometry,
+  woodpecker: buildWoodpeckerGeometry,
+  insect: buildInsectGeometry,
+};
 
 export function WildlifeRenderer() {
   const bearRef = useRef<THREE.InstancedMesh>(null);
