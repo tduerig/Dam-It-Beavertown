@@ -212,7 +212,7 @@ export function Interaction() {
         gatherMud(digX, digZ);
         state.addInventory('mud', 1);
         state.triggerAction('gather', 'mud');
-        soundEngine.playSplash();
+        soundEngine.playMud();
       }
     } else if (code === 'KeyF' || code === 'KeyG') {
       const type: BlockType = code === 'KeyF' ? 'stick' : 'mud';
@@ -265,7 +265,7 @@ export function Interaction() {
 
           state.modifyTerrain(placeX, placeZ, mudAmount, 2.5);
           state.triggerAction('place', 'mud');
-          soundEngine.playSplash();
+          soundEngine.playMudPack();
           
           state.draggableLogs.forEach(log => {
             const checkPoints = [
@@ -284,7 +284,7 @@ export function Interaction() {
             }
             if (isNearMud) {
               state.setLogMudded(log.id, true);
-              soundEngine.playSplash();
+              soundEngine.playMudPack();
             }
           });
         } else {

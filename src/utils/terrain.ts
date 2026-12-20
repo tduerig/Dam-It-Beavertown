@@ -107,8 +107,9 @@ export function generateTreesForChunk(chunkX: number, chunkZ: number) {
       const bankH = getTerrainHeight(riverX + globalTerrainConfig.riverWidth, z);
       const waterLevel = bankH - 0.3;
       
-      // Sweet spot for trees: not too high (snowy), not too low (sandy beach), and strictly not flooded!
-      if (y > -2 && y < 12 && y > waterLevel + 0.5) {
+      // Sweet spot for trees: not too high (snowy), not too low (sandy beach), strictly not flooded,
+      // and never spawn full-grown trees directly on player/beaver-built dam mounds.
+      if (y > -2 && y < 12 && y > waterLevel + 0.5 && Math.abs(getInterpolatedOffset(x, z)) <= 0.15) {
         const isBig = noise2D(chunkX + i * 0.2, chunkZ + i * 0.2) > 0.6;
         // Prevent overlapping canopies: reject if too close to an existing tree
         const minDist = isBig ? 7 : 4; // big trees need more clearance

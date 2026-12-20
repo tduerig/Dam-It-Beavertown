@@ -2,7 +2,7 @@ import { useRef, useMemo, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Platform } from 'react-native';
 import * as THREE from 'three';
-import { waterEngine, WATER_SIZE } from '../utils/WaterEngine';
+import { waterEngine, WATER_SIZE, SEA_LEVEL } from '../utils/WaterEngine';
 import { useGameStore } from '../store';
 import { getSimConfig, getRenderConfig, GFX_CONFIGS } from '../utils/qualityTier';
 import { reportWaterTickCost } from './PerfOverlay';
@@ -13,8 +13,8 @@ export function WaterRenderer() {
   const graphicsQuality = useGameStore(state => state.settings.quality.graphics);
   const renderQuality = useGameStore(state => state.settings.quality.rendering);
 
-  // Stride water mesh 2x on low render tier (4x fewer water triangles, identical physics!)
-  const stride = renderQuality === 'low' ? 2 : 1;
+  // Stride water mesh 2x on low/medium render tiers (4x fewer water triangles, identical physics!)
+  const stride = renderQuality === 'high' ? 1 : 2;
   const gridSegs = Math.floor((WATER_SIZE - 1) / stride);
 
   const geo = useMemo(() => {
@@ -214,26 +214,33 @@ export function WaterRenderer() {
   const usePhysical = !!GFX_CONFIGS[graphicsQuality]?.usePhysicalWaterMat;
 
   return (
-    <mesh ref={meshRef} receiveShadow>
-      <bufferGeometry key={`water_${gridSegs}`} ref={geoRef} attach="geometry" {...geo} />
-      {usePhysical ? (
-        <meshPhysicalMaterial 
-          color="#4da6ff" 
-          transparent 
-          opacity={0.8} 
-          roughness={0.1} 
-          transmission={0.9} 
-          ior={1.33} 
-          side={THREE.DoubleSide} 
-        />
-      ) : (
-        <meshLambertMaterial
-          color="#4da6ff" 
-          transparent 
-          opacity={0.8} 
-          side={renderQuality === 'low' ? THREE.FrontSide : THREE.DoubleSide} 
-        />
-      )}
-    </mesh>
+    <group>
+      {/* 2-triangle horizon ocean plane so distant estuary never looks dry in Osprey Cam */}
+      <mesh position={[0, SEA_LEVEL - 0.12, 160]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow={false}>
+        <planeGeometry args={[520, 320, 1, 1]} />
+        <meshLambertMaterial color="#3b82d6" transparent opacity={0.82} />
+      </mesh>
+      <mesh ref={meshRef} receiveShadow>
+        <bufferGeometry key={`water_${gridSegs}`} ref={geoRef} attach="geometry" {...geo} />
+        {usePhysical ? (
+          <meshPhysicalMaterial 
+            color="#4da6ff" 
+            transparent 
+            opacity={0.8} 
+            roughness={0.1} 
+            transmission={0.9} 
+            ior={1.33} 
+            side={THREE.DoubleSide} 
+          />
+        ) : (
+          <meshLambertMaterial
+            color="#4da6ff" 
+            transparent 
+            opacity={0.8} 
+            side={renderQuality === 'low' ? THREE.FrontSide : THREE.DoubleSide} 
+          />
+        )}
+      </mesh>
+    </group>
   );
 }

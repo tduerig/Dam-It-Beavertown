@@ -1,6 +1,7 @@
 import { getTerrainHeight, getRiverCenter, getRiverWidth } from './terrain';
 import { waterEngine } from './WaterEngine';
 import { floraCache, FloraItem } from './floraCache';
+import { woodEngine } from './woodEngine';
 import { QualityLevel } from './qualityTier';
 import {
   WILDLIFE_POOL_CAPS,
@@ -648,6 +649,8 @@ export class WildlifeEngine {
           this.cattailCoords[base + 2] = item.position[2];
           cCount++;
         } else if ((item.type === 'big' || item.type === 'small') && tCount < MAX_CACHED_TREES) {
+          // Exclude felled/stumped trees so woodpeckers never drum on missing trunks
+          if (woodEngine.getSticks(item.id, item.type === 'big') <= 0) continue;
           const base = tCount * 3;
           this.treeCoords[base] = item.position[0];
           this.treeCoords[base + 1] = item.position[1];
@@ -1189,10 +1192,82 @@ export class WildlifeEngine {
     this.tickEagles(dt, px, pz);
     this.tickWoodpeckers(dt, px, pz);
     this.tickInsects(dt, px, pz);
+    this.applyFaunaAvoidance(px, pz);
 
     this.renderStamp++;
     if (typeof performance !== 'undefined') {
       this.lastTickMs = performance.now() - t0;
+    }
+  }
+
+  // ── 0. Zero-GC Inter-Species Avoidance (surface & land fauna) ────────────
+  // Keeps active visible animals from walking/swimming straight through each other
+  // or the player beaver. Operates strictly over ~40 pooled ground/water entities (<0.02 ms/tick).
+  private readonly _avoidEntities: WildlifeEntity[] = [];
+  private readonly _avoidRadii: number[] = [];
+
+  private applyFaunaAvoidance(playerX: number, playerZ: number) {
+    const ents = this._avoidEntities;
+    const rads = this._avoidRadii;
+    let n = 0;
+
+    const pushPool = (pool: WildlifeEntity[], r: number) => {
+      for (let i = 0; i < pool.length; i++) {
+        const e = pool[i];
+        if (!e.active || e.state === 'dive' || e.state === 'hop' || e.state === 'leap' || e.state === 'flight') continue;
+        ents[n] = e;
+        rads[n] = r;
+        n++;
+      }
+    };
+
+    pushPool(this.otters, 0.72);
+    pushPool(this.turtles, 0.62);
+    pushPool(this.ducks, 0.52);
+    pushPool(this.herons, 0.65);
+    pushPool(this.bears, 1.35);
+    pushPool(this.seals, 0.85);
+    pushPool(this.goats, 0.80);
+    pushPool(this.dippers, 0.40);
+
+    // 1. Pairwise solid-body soft separation
+    for (let i = 0; i < n; i++) {
+      const a = ents[i];
+      const ra = rads[i];
+      for (let j = i + 1; j < n; j++) {
+        const b = ents[j];
+        const minDist = (ra + rads[j]) * 1.12;
+        const dx = b.x - a.x;
+        if (dx > minDist || dx < -minDist) continue;
+        const dz = b.z - a.z;
+        if (dz > minDist || dz < -minDist) continue;
+        const dSq = dx * dx + dz * dz;
+        if (dSq >= minDist * minDist) continue;
+        const d = Math.sqrt(dSq);
+        const nx = d > 0.001 ? dx / d : Math.cos(i * 2.39996);
+        const nz = d > 0.001 ? dz / d : Math.sin(i * 2.39996);
+        const push = (minDist - d) * 0.22;
+        a.x -= nx * push;
+        a.z -= nz * push;
+        b.x += nx * push;
+        b.z += nz * push;
+      }
+
+      // 2. Gentle personal-space parting around the player beaver
+      const pr = ra + 0.95;
+      const pdx = a.x - playerX;
+      const pdz = a.z - playerZ;
+      if (pdx < pr && pdx > -pr && pdz < pr && pdz > -pr) {
+        const pdSq = pdx * pdx + pdz * pdz;
+        if (pdSq < pr * pr) {
+          const pd = Math.sqrt(pdSq);
+          const nx = pd > 0.001 ? pdx / pd : 1;
+          const nz = pd > 0.001 ? pdz / pd : 0;
+          const push = (pr - pd) * 0.30;
+          a.x += nx * push;
+          a.z += nz * push;
+        }
+      }
     }
   }
 
@@ -1479,9 +1554,16 @@ export class WildlifeEngine {
       }
 
       const currDepth = this.world.getWaterDepth(e.x, e.z);
+      const halfWater = waterEngine.size * 0.5 - 2;
+      const inLiveWaterGrid =
+        this.world !== DEFAULT_WORLD_QUERY ||
+        (Math.abs(e.x - waterEngine.originX) < halfWater &&
+          Math.abs(e.z - waterEngine.originZ) < halfWater);
 
       // ── B. Stranded on Dry Ground / Dam Slope -> Downhill Log-Roll & Basin-Escape U-Curl ──
-      if (currDepth < minDepth) {
+      // Only trigger stranding when INSIDE the live water window; otherwise Osprey Cam
+      // sliding the water window away would launch whole schools into the air.
+      if (inLiveWaterGrid && currDepth < minDepth) {
         if (e.state !== 'stranded') {
           e.state = 'stranded';
           e.vy = 0;
@@ -1586,17 +1668,17 @@ export class WildlifeEngine {
           const dirX = aimLen > 0.05 ? aimX / aimLen : (this.rng() < 0.5 ? 1 : -1);
           const dirZ = aimLen > 0.05 ? aimZ / aimLen : 0;
 
-          const launchHSpd = 3.8 + this.rng() * 1.4; // 3.8..5.2 m/s
+          const launchHSpd = 3.2 + this.rng() * 1.1; // 3.2..4.3 m/s
           e.state = 'jump';
-          e.vy = 4.5 + this.rng() * 1.1; // 4.5..5.6 m/s high parabolic U-curl arc
+          e.vy = 3.2 + this.rng() * 0.8; // Natural flop hop back to water (never flying fish swarms)
           e.vx = dirX * launchHSpd;
           e.vz = dirZ * launchHSpd;
           e.yaw = Math.atan2(e.vx, e.vz);
-          e.pitch = -0.65;
-          e.roll += 1.2;
+          e.pitch = -0.55;
+          e.roll += 1.0;
           e.strandedTimer = 0;
           e.lowSpeedTimer = 0;
-          e.cooldown = 1.2 + this.rng() * 0.6;
+          e.cooldown = 2.4 + this.rng() * 1.0;
           this.fishJumpCount++;
           sanitizeEntity(e);
           continue;
@@ -1837,18 +1919,19 @@ export class WildlifeEngine {
 
       let fishMoved = false;
       if (hitWallOrDry) {
-        // Check spillover / dam crest condition: require real flow (flowSq > 0.75) & 4-6s jump cooldown
+        // Check actual spillover / dam crest condition: low probability & long cooldown
+        // so fish occasionally do a graceful low hop over crests instead of launching into the sky.
         const isSpilloverCrest = currDepth >= minDepth && flowSq > 0.75;
 
-        if (isSpilloverCrest && e.cooldown <= 0 && (e.state === 'flee' || this.rng() < 0.14)) {
-          // Launch parabolic jump over dam lip / spillover crest!
+        if (isSpilloverCrest && e.cooldown <= 0 && (e.state === 'flee' || this.rng() < 0.04)) {
+          // Low natural hop over real dam lip / spillover crest
           e.state = 'jump';
-          e.vy = 4.2 + this.rng() * 1.4;
-          const jumpSpd = Math.max(baseSpeed * 1.05, netSpd);
+          e.vy = 2.6 + this.rng() * 0.8;
+          const jumpSpd = Math.max(baseSpeed * 0.9, netSpd * 0.85);
           e.vx = dirX * jumpSpd;
           e.vz = dirZ * jumpSpd;
           e.yaw = Math.atan2(e.vx, e.vz);
-          e.cooldown = 4.5 + this.rng() * 2.5;
+          e.cooldown = 8.0 + this.rng() * 4.0;
           this.fishJumpCount++;
           this.emitWaterSplash('splash', e.x, e.z, 0.35, minDepth);
           sanitizeEntity(e);

@@ -16,7 +16,7 @@ import { useGameStore } from '../store';
 import { waterEngine } from '../utils/WaterEngine';
 import { BRANCH_CONFIGS } from './DraggableLogs';
 import { woodEngine } from '../utils/woodEngine';
-import { getRenderConfig, createMaterial } from '../utils/qualityTier';
+import { getRenderConfig, getGraphicsConfig, createMaterial } from '../utils/qualityTier';
 
 // Types that render as 3D tree geometry (same filter as old Chunk.tsx)
 const TREE_TYPES = new Set(['big', 'small', 'sapling']);
@@ -24,7 +24,7 @@ const TREE_TYPES = new Set(['big', 'small', 'sapling']);
 // Maximum trees across all visible chunks.
 // viewDistance=2 → 25 chunks × ~32 trees/chunk = ~800 max, but many are
 // filtered out by biome/river, so 500 is a safe upper bound with headroom.
-const MAX_TREES = 500;
+const MAX_TREES = 650;
 const NUM_BRANCHES = BRANCH_CONFIGS.length; // 8
 
 // Reusable Object3D pool
@@ -53,8 +53,8 @@ export function GlobalTrees() {
 
   // Build shared geometry + materials exactly matching the old Chunk.tsx
   const { trunkGeo, leavesGeo, dissolvingLeavesGeo, trunkMat, intactLeavesMat, dissolvingLeavesMat, branchGeo, stumpGeo, stumpMat } = useMemo(() => {
-    // ── Trunk ──
-    const tGeo = new THREE.CylinderGeometry(0.4, 0.6, 4, 8);
+    // ── Trunk (5-sided low-poly cylinder: -37% tris vs 8-sided) ──
+    const tGeo = new THREE.CylinderGeometry(0.4, 0.6, 4, 5);
     tGeo.setAttribute('aWhittle', new THREE.InstancedBufferAttribute(new Float32Array(MAX_TREES), 1));
     const tMat = createMaterial({ color: '#5C4033' });
     tMat.onBeforeCompile = (shader) => {
@@ -110,12 +110,12 @@ export function GlobalTrees() {
     noiseTex.minFilter = THREE.LinearFilter;
     noiseTex.needsUpdate = true;
 
-    // ── Intact Leaves (fast FrontSide Early-Z, zero discard, zero texture fetch) ──
-    const lGeo = new THREE.ConeGeometry(2.5, 5, 8);
+    // ── Intact Leaves (fast FrontSide Early-Z, zero discard, 6-sided cone: -25% tris) ──
+    const lGeo = new THREE.ConeGeometry(2.5, 5, 6);
     const intactMat = createMaterial({ color: '#228B22' });
 
     // ── Dissolving Leaves (DoubleSide + noise discard, ONLY rendered for flooded/dissolving canopies) ──
-    const dlGeo = new THREE.ConeGeometry(2.5, 5, 8);
+    const dlGeo = new THREE.ConeGeometry(2.5, 5, 6);
     dlGeo.setAttribute('aDissolve', new THREE.InstancedBufferAttribute(new Float32Array(MAX_TREES), 1));
     const dlMat = createMaterial({ color: '#228B22', side: THREE.DoubleSide });
     dlMat.onBeforeCompile = (shader) => {
@@ -165,8 +165,8 @@ export function GlobalTrees() {
     // CRITICAL: MUST provide aWhittle attribute because it shares trunkMat. Missing this causes global WebGL corruption on Android!
     bGeo.setAttribute('aWhittle', new THREE.InstancedBufferAttribute(new Float32Array(MAX_TREES * NUM_BRANCHES), 1));
 
-    // ── Stumps ──
-    const sGeo = new THREE.ConeGeometry(0.6, 0.5, 8);
+    // ── Stumps (5-sided cone: -37% tris) ──
+    const sGeo = new THREE.ConeGeometry(0.6, 0.5, 5);
     const sMat = createMaterial({ color: '#E6C280' });
 
     // Large bounding sphere so frustum culling doesn't hide distant instances
@@ -259,9 +259,9 @@ export function GlobalTrees() {
       }
     }
 
-    // ── Periodic water-level flooding check (every 10 frames) ──
+    // ── Periodic water-level flooding check (every 24 frames to cut CPU polling) ──
     waterCheckCounter.current++;
-    const doWaterCheck = waterCheckCounter.current >= 10;
+    const doWaterCheck = waterCheckCounter.current >= 24;
     if (doWaterCheck) waterCheckCounter.current = 0;
 
     if (!anyDirty && doWaterCheck) {
@@ -333,9 +333,9 @@ export function GlobalTrees() {
           const whittleScale = currentSticks / maxSticks;
 
           if (isFelled) {
-            // Show stump (world-space position) only for felled trees
+            // Show stump (world-space position) only for felled trees, seated slightly into slope
             if (stumpRef.current && stumpSlot < MAX_TREES) {
-              _dummy.position.set(tree.position[0], tree.position[1] + (0.25 * scale), tree.position[2]);
+              _dummy.position.set(tree.position[0], tree.position[1] + (0.25 * scale) - (0.12 * scale), tree.position[2]);
               _dummy.scale.set(scale, scale, scale);
               _dummy.rotation.set(0, 0, 0);
               _dummy.updateMatrix();
@@ -345,10 +345,10 @@ export function GlobalTrees() {
             continue;
           }
 
-          // ── Trunk (world-space position) ──
+          // ── Trunk (world-space position, seated slightly into terrain to eliminate distant LOD float) ──
           if (trunkSlot < MAX_TREES) {
             trunkGeo.attributes.aWhittle.setX(trunkSlot, whittleScale);
-            _dummy.position.set(tree.position[0], tree.position[1] + (2 * scale), tree.position[2]);
+            _dummy.position.set(tree.position[0], tree.position[1] + (2 * scale) - (0.25 * scale), tree.position[2]);
             _dummy.scale.set(scale, scale, scale);
             _dummy.rotation.set(0, 0, 0);
             _dummy.updateMatrix();
@@ -460,13 +460,14 @@ export function GlobalTrees() {
     }
   });
 
+  const shadowsOn = getGraphicsConfig().shadowsEnabled;
   return (
     <group>
-      <instancedMesh ref={trunkRef} args={[trunkGeo, trunkMat, MAX_TREES]} castShadow receiveShadow frustumCulled={false} />
-      <instancedMesh ref={leavesRef} args={[leavesGeo, intactLeavesMat, MAX_TREES]} castShadow receiveShadow frustumCulled={false} />
-      <instancedMesh ref={dissolvingLeavesRef} args={[dissolvingLeavesGeo, dissolvingLeavesMat, MAX_TREES]} castShadow receiveShadow frustumCulled={false} />
-      <instancedMesh ref={branchRef} args={[branchGeo, trunkMat, MAX_TREES * NUM_BRANCHES]} castShadow receiveShadow frustumCulled={false} />
-      <instancedMesh ref={stumpRef} args={[stumpGeo, stumpMat, MAX_TREES]} castShadow receiveShadow frustumCulled={false} />
+      <instancedMesh ref={trunkRef} args={[trunkGeo, trunkMat, MAX_TREES]} castShadow={shadowsOn} receiveShadow={shadowsOn} frustumCulled={false} />
+      <instancedMesh ref={leavesRef} args={[leavesGeo, intactLeavesMat, MAX_TREES]} castShadow={shadowsOn} receiveShadow={shadowsOn} frustumCulled={false} />
+      <instancedMesh ref={dissolvingLeavesRef} args={[dissolvingLeavesGeo, dissolvingLeavesMat, MAX_TREES]} castShadow={shadowsOn} receiveShadow={shadowsOn} frustumCulled={false} />
+      <instancedMesh ref={branchRef} args={[branchGeo, trunkMat, MAX_TREES * NUM_BRANCHES]} castShadow={shadowsOn} receiveShadow={shadowsOn} frustumCulled={false} />
+      <instancedMesh ref={stumpRef} args={[stumpGeo, stumpMat, MAX_TREES]} castShadow={shadowsOn} receiveShadow={shadowsOn} frustumCulled={false} />
     </group>
   );
 }

@@ -7,6 +7,7 @@ import { QualityLevel } from '../utils/qualityTier';
 import { Minimap, MinimapLegend } from './Minimap';
 import { ElevationGauge } from './ElevationGauge';
 import { Gesture, GestureDetector, GestureType } from 'react-native-gesture-handler';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SaveLoadModal } from './SaveLoadModal';
 import { WatershedNewsOverlay } from './WatershedNewsOverlay';
 import { BirdRideOverlay } from './BirdRideOverlay';
@@ -71,8 +72,8 @@ const ActionButton = React.memo(({
           style={[StyleSheet.absoluteFill, styles.actionButtonPressedOverlay, { opacity: pressedOpacity }]}
           pointerEvents="none"
         />
-        <Icon color="#fff" size={compact ? 18 : 22} />
-        <Text style={[styles.actionLabel, compact && styles.actionLabelCompact]}>{label}</Text>
+        <Icon color="#fff" size={compact ? 24 : 24} />
+        {!compact && <Text style={styles.actionLabel}>{label}</Text>}
       </View>
     </GestureDetector>
   );
@@ -89,6 +90,9 @@ const MobileGestureOverlay = React.memo(({
   rightStickY,
   rightStickOpacity,
   compact = false,
+  safeLeft = 0,
+  safeRight = 0,
+  safeBottom = 0,
 }: {
   doubleTapJump: GestureType;
   leftPan: GestureType;
@@ -100,6 +104,9 @@ const MobileGestureOverlay = React.memo(({
   rightStickY: Animated.Value;
   rightStickOpacity: Animated.Value;
   compact?: boolean;
+  safeLeft?: number;
+  safeRight?: number;
+  safeBottom?: number;
 }) => (
   <View style={styles.gestureOverlay} pointerEvents="box-none">
     <GestureDetector gesture={doubleTapJump}>
@@ -113,7 +120,7 @@ const MobileGestureOverlay = React.memo(({
           styles.joystickBase,
           styles.joystickLeft,
           compact && styles.joystickBaseCompact,
-          compact && { left: 18 },
+          { left: (compact ? 18 : 40) + safeLeft, bottom: (compact ? 14 : 40) + safeBottom },
         ]}
         pointerEvents="auto"
       >
@@ -135,7 +142,7 @@ const MobileGestureOverlay = React.memo(({
           styles.joystickBase,
           styles.joystickRight,
           compact && styles.joystickBaseCompact,
-          compact && { right: 18 },
+          { right: (compact ? 18 : 40) + safeRight, bottom: (compact ? 14 : 40) + safeBottom },
         ]}
         pointerEvents="auto"
       >
@@ -160,6 +167,8 @@ const MobileActionsOverlay = React.memo(({
   action3BtnRef,
   allMobileGestureRefs,
   compact = false,
+  safeRight = 0,
+  safeBottom = 0,
 }: {
   jumpBtnRef: React.MutableRefObject<GestureType | undefined>;
   crouchBtnRef: React.MutableRefObject<GestureType | undefined>;
@@ -168,8 +177,20 @@ const MobileActionsOverlay = React.memo(({
   action3BtnRef: React.MutableRefObject<GestureType | undefined>;
   allMobileGestureRefs: React.MutableRefObject<GestureType | undefined>[];
   compact?: boolean;
+  safeRight?: number;
+  safeBottom?: number;
 }) => (
-  <View style={[styles.mobileActionsRight, compact && { bottom: 112, right: 18, gap: 8 }]} pointerEvents="box-none">
+  <View
+    style={[
+      styles.mobileActionsRight,
+      {
+        right: (compact ? 18 : 40) + safeRight,
+        bottom: (compact ? 118 : 180) + safeBottom,
+        gap: compact ? 8 : 12,
+      },
+    ]}
+    pointerEvents="box-none"
+  >
     <View style={[styles.actionRow, compact && { gap: 8 }]}>
       {/* Jump */}
       <ActionButton icon={ArrowUp} actionName="jump" label="Jump" compact={compact} gestureRef={jumpBtnRef} simultaneousRefs={allMobileGestureRefs} />
@@ -189,8 +210,13 @@ const MobileActionsOverlay = React.memo(({
 
 export function UI() {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isCompact = windowWidth < 600 || windowHeight < 600;
   const isShortLandscape = windowHeight < 500;
+  // Guarantee clearance from Android 3-button system navigation bar in landscape
+  const safeLeft = Math.max(insets.left, 0);
+  const safeRight = Math.max(insets.right, Platform.OS === 'android' ? 52 : 0);
+  const safeBottom = Math.max(insets.bottom, 0);
 
   const gameState = useGameStore((state) => state.gameState);
   const setGameState = useGameStore((state) => state.setGameState);
@@ -631,6 +657,9 @@ export function UI() {
               rightStickY={rightStickY}
               rightStickOpacity={rightStickOpacity}
               compact={isShortLandscape}
+              safeLeft={safeLeft}
+              safeRight={safeRight}
+              safeBottom={safeBottom}
             />
           )}
 
@@ -717,6 +746,8 @@ export function UI() {
           action3BtnRef={action3BtnRef}
           allMobileGestureRefs={allMobileGestureRefs}
           compact={isShortLandscape}
+          safeRight={safeRight}
+          safeBottom={safeBottom}
         />
       )}
 
@@ -992,20 +1023,20 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   actionButton: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
     borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderColor: 'rgba(255, 255, 255, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   actionButtonCompact: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
   },
   actionLabel: {
     color: '#fff',

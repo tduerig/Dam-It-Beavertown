@@ -22,105 +22,220 @@ class SoundEngine {
   playChop() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    
-    // Noise burst for the "crack"
-    const bufferSize = this.ctx.sampleRate * 0.1;
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
-    
-    const noiseFilter = this.ctx.createBiquadFilter();
-    noiseFilter.type = 'bandpass';
-    noiseFilter.frequency.value = 1000;
-    
-    const noiseGain = this.ctx.createGain();
-    noiseGain.gain.setValueAtTime(1, t);
-    noiseGain.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
-    
-    noise.connect(noiseFilter);
-    noiseFilter.connect(noiseGain);
-    noiseGain.connect(this.ctx.destination);
-    noise.start(t);
+    const noiseBuf = this.getNoiseBuffer();
 
-    // Low oscillator for the "thud"
+    // Soft woody crack (filtered lower so it sounds like bark/timber, never tinny)
+    if (noiseBuf) {
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+
+      const noiseFilter = this.ctx.createBiquadFilter();
+      noiseFilter.type = 'bandpass';
+      noiseFilter.Q.value = 1.4;
+      noiseFilter.frequency.setValueAtTime(580, t);
+      noiseFilter.frequency.exponentialRampToValueAtTime(260, t + 0.08);
+
+      const noiseGain = this.ctx.createGain();
+      noiseGain.gain.setValueAtTime(0.001, t);
+      noiseGain.gain.linearRampToValueAtTime(0.32, t + 0.006);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+
+      noise.connect(noiseFilter);
+      noiseFilter.connect(noiseGain);
+      noiseGain.connect(this.ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.1);
+    }
+
+    // Warm hollow wood knock
     const osc = this.ctx.createOscillator();
+    const oFilter = this.ctx.createBiquadFilter();
     const oscGain = this.ctx.createGain();
-    
+
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(150, t);
-    osc.frequency.exponentialRampToValueAtTime(40, t + 0.1);
-    
-    oscGain.gain.setValueAtTime(0.8, t);
-    oscGain.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
-    
-    osc.connect(oscGain);
+    osc.frequency.setValueAtTime(175, t);
+    osc.frequency.exponentialRampToValueAtTime(68, t + 0.09);
+
+    oFilter.type = 'lowpass';
+    oFilter.frequency.value = 420;
+
+    oscGain.gain.setValueAtTime(0.001, t);
+    oscGain.gain.linearRampToValueAtTime(0.45, t + 0.005);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+
+    osc.connect(oFilter);
+    oFilter.connect(oscGain);
     oscGain.connect(this.ctx.destination);
-    
+
     osc.start(t);
-    osc.stop(t + 0.1);
+    osc.stop(t + 0.11);
+  }
+
+  /**
+   * Organic wet riverbank mud squelch (for pulling/digging mud):
+   *  - Double-sweep resonant bandpass noise (soft wet suction *shhh-glorp*, zero click/snap)
+   *  - Subtle rising suction bubble wobble
+   */
+  playMud() {
+    if (typeof window === 'undefined') return;
+    this.init();
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    try {
+      const t = this.ctx.currentTime;
+      const noiseBuf = this.getNoiseBuffer();
+
+      if (noiseBuf) {
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = noiseBuf;
+
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 2.6;
+        bp.frequency.setValueAtTime(210, t);
+        bp.frequency.exponentialRampToValueAtTime(520, t + 0.09);
+        bp.frequency.exponentialRampToValueAtTime(195, t + 0.24);
+
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, t);
+        nGain.gain.linearRampToValueAtTime(0.28, t + 0.048);
+        nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+
+        noise.connect(bp);
+        bp.connect(nGain);
+        nGain.connect(this.ctx.destination);
+        noise.start(t);
+        noise.stop(t + 0.27);
+      }
+
+      // Soft rising suction bubble (no sharp downward pitch snap!)
+      const osc = this.ctx.createOscillator();
+      const oGain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(155, t);
+      osc.frequency.exponentialRampToValueAtTime(235, t + 0.11);
+
+      oGain.gain.setValueAtTime(0.001, t);
+      oGain.gain.linearRampToValueAtTime(0.08, t + 0.04);
+      oGain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+
+      osc.connect(oGain);
+      oGain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    } catch {
+      // Never crash gameplay on transient Web Audio errors
+    }
+  }
+
+  /**
+   * Soft wet squelch + muted tail-pat thud (for placing/packing mud on dams).
+   */
+  playMudPack() {
+    if (typeof window === 'undefined') return;
+    this.playMud();
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const oGain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(98, t + 0.03);
+      osc.frequency.exponentialRampToValueAtTime(58, t + 0.14);
+
+      oGain.gain.setValueAtTime(0.001, t + 0.03);
+      oGain.gain.linearRampToValueAtTime(0.18, t + 0.055);
+      oGain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+
+      osc.connect(oGain);
+      oGain.connect(this.ctx.destination);
+      osc.start(t + 0.03);
+      osc.stop(t + 0.17);
+    } catch {}
   }
 
   playFall() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    
-    const bufferSize = this.ctx.sampleRate * 0.5;
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
+    const noiseBuf = this.getNoiseBuffer();
+
+    // Canopy rustle (warm low-passed tail)
+    if (noiseBuf) {
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(280, t);
+      filter.frequency.exponentialRampToValueAtTime(55, t + 0.34);
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.65, t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.35);
     }
-    
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
-    
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(300, t);
-    filter.frequency.linearRampToValueAtTime(50, t + 0.5);
-    
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(1.5, t);
-    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.5);
-    
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    
-    noise.start(t);
+
+    // Deep timber impact thud
+    const osc = this.ctx.createOscillator();
+    const oGain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(92, t);
+    osc.frequency.exponentialRampToValueAtTime(36, t + 0.24);
+    oGain.gain.setValueAtTime(0.001, t);
+    oGain.gain.linearRampToValueAtTime(0.55, t + 0.015);
+    oGain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    osc.connect(oGain);
+    oGain.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.29);
   }
 
   playSplash() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const bufferSize = this.ctx.sampleRate * 0.3;
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
+    const noiseBuf = this.getNoiseBuffer();
+
+    if (noiseBuf) {
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 1.2;
+      filter.frequency.setValueAtTime(720, t);
+      filter.frequency.exponentialRampToValueAtTime(280, t + 0.24);
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.32, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.27);
     }
-    
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
-    
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(800, t);
-    filter.frequency.linearRampToValueAtTime(300, t + 0.3);
-    
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.8, t);
-    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.3);
-    
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    
-    noise.start(t);
+
+    // Gentle buoyant water bloop
+    const osc = this.ctx.createOscillator();
+    const oGain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(165, t);
+    osc.frequency.exponentialRampToValueAtTime(260, t + 0.06);
+    osc.frequency.exponentialRampToValueAtTime(140, t + 0.14);
+    oGain.gain.setValueAtTime(0.001, t);
+    oGain.gain.linearRampToValueAtTime(0.14, t + 0.015);
+    oGain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    osc.connect(oGain);
+    oGain.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.16);
   }
 
   private noiseBuffer: AudioBuffer | null = null;

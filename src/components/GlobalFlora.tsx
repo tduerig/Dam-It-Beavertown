@@ -269,15 +269,15 @@ export function GlobalFlora() {
 
   const { lilyGeo, lilyMat, cattailStalkGeo, cattailHeadGeo, cattailStalkMat, cattailHeadMat } = useMemo(() => {
     // ── Precompute Shared Flora Geometries & Materials ──
-    const lilyGeo = new THREE.CylinderGeometry(0.8, 0.8, 0.1, 8);
+    const lilyGeo = new THREE.CylinderGeometry(0.8, 0.8, 0.1, 6);
     const lilyMat = createMaterial({ color: '#2ecc71', roughness: 0.9 } as any);
     
     // Stalks (1st instanced mesh pair for cattails)
-    const cattailStalkGeo = new THREE.CylinderGeometry(0.08, 0.1, 3.5, 6);
+    const cattailStalkGeo = new THREE.CylinderGeometry(0.08, 0.1, 3.5, 5);
     const cattailStalkMat = createMaterial({ color: '#27ae60' });
 
     // Brown Heads (2nd instanced mesh pair for cattails)
-    const cattailHeadGeo = new THREE.CylinderGeometry(0.2, 0.2, 1.2, 6);
+    const cattailHeadGeo = new THREE.CylinderGeometry(0.2, 0.2, 1.2, 5);
     const cattailHeadMat = createMaterial({ color: '#8b4513' });
     return { lilyGeo, lilyMat, cattailStalkGeo, cattailHeadGeo, cattailStalkMat, cattailHeadMat };
   }, []);

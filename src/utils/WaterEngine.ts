@@ -157,11 +157,15 @@ export class WaterEngine {
           newVX[idx] = this.VX[oldIdx];
           newVZ[idx] = this.VZ[oldIdx];
 
-          // When shifting downstream (dz > 0), the previous bottom sink rows (oldZ >= size - 2)
-          // were artificially zeroed/drained by the boundary sink. Restore baseline river/ocean depth
-          // on those boundary rows so swimming downstream never pulls a dry vacuum into the grid,
+          // When shifting in any direction, restore baseline river/ocean depth on newly entered boundary
+          // rows/cols so fast camera pans (e.g. Osprey Cam) never pull a dry vacuum into the grid,
           // while keeping all interior simulated cells (and any impounded dams) 100% untouched.
-          if (dz > 0 && oldZ >= this.size - 2) {
+          const isBoundaryRefill =
+            (dz > 0 && oldZ >= this.size - 2) ||
+            (dz < 0 && oldZ <= 1) ||
+            (dx > 0 && oldX >= this.size - 1) ||
+            (dx < 0 && oldX <= 0);
+          if (isBoundaryRefill) {
             const wx = newOx - WATER_HALF + x;
             const wz = newOz - WATER_HALF + z;
             const seeded = this.seedCellWater(wx, wz, newT_base[idx], newT[idx]);

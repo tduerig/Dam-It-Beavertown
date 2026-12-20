@@ -15,6 +15,7 @@ import { CHUNK_SIZE, globalTerrainCache } from './terrain';
 // The actual terrain offset data. Module-scope, not reactive.
 // Uses 32-bit integer keys ((x + 32768) << 16) | ((z + 32768) & 0xFFFF) for zero-allocation hot lookups.
 const _offsets = new Map<number, number>();
+const _lastModTime = new Map<number, number>();
 let _updateFlag = 0;
 
 // ── Chunk dirty tracking ─────────────────────────────────────
@@ -75,6 +76,7 @@ export function applyTerrainMod(
   const maxZ = Math.ceil(cz + radius);
   const r4 = radius * radius * radius * radius;
   
+  const now = Date.now();
   for (let x = minX; x <= maxX; x++) {
     const dx = x - cx;
     const dx2 = dx * dx;
@@ -90,12 +92,13 @@ export function applyTerrainMod(
         const falloff = 1 - dist4 / r4;
         const delta = amount * falloff;
         _offsets.set(key, current + delta);
+        _lastModTime.set(key, now);
         globalTerrainCache.modifyHeight(x, z, delta);
       }
     }
   }
   
-  _updateFlag = Date.now();
+  _updateFlag = now;
   _globalStamp++;
   
   // Mark overlapping chunks dirty (Chunks are center-aligned, so offset by CHUNK_SIZE/2)
@@ -207,6 +210,7 @@ export function serializeOffsets(): Record<string, number> {
  */
 export function deserializeOffsets(data: Record<string, number>): void {
   _offsets.clear();
+  _lastModTime.clear();
   _chunkDirtyStamps.clear();
   for (const [key, val] of Object.entries(data)) {
     if (key !== 'update_flag') {
@@ -222,6 +226,14 @@ export function deserializeOffsets(data: Record<string, number>): void {
   _updateFlag = Date.now();
   _globalStamp++;
   _resetStamp = _globalStamp;
+}
+
+export function getLastModAgeMs(x: number, z: number): number {
+  if (_lastModTime.size === 0) return Infinity;
+  const rx = Math.round(x);
+  const rz = Math.round(z);
+  const t = _lastModTime.get(((rx + 32768) << 16) | ((rz + 32768) & 0xffff));
+  return t === undefined ? Infinity : Math.max(0, Date.now() - t);
 }
 
 /**

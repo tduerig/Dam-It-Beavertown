@@ -121,6 +121,18 @@ export function PerfOverlayUI() {
       setTris(_triangles);
       setWaterTick(+_waterTickMs.toFixed(1));
       setWildlifeTick(+_wildlifeTickMs.toFixed(2));
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        (window as any).__BEAVER_PERF__ = {
+          fps: _fps,
+          fpsP50: _fpsP50,
+          fpsP5: _fpsP5,
+          frameTimeMs: +_frameTimeMs.toFixed(2),
+          drawCalls: _drawCalls,
+          triangles: _triangles,
+          waterTickMs: +_waterTickMs.toFixed(2),
+          wildlifeTickMs: +_wildlifeTickMs.toFixed(2),
+        };
+      }
 
       if (Platform.OS === 'web' && typeof performance !== 'undefined' && (performance as any).memory) {
         setHeap(Math.round((performance as any).memory.usedJSHeapSize / 1048576));
@@ -128,6 +140,66 @@ export function PerfOverlayUI() {
     }, 200); // 5Hz update to avoid overhead
 
     return () => clearInterval(interval);
+  }, []);
+
+  // Optional zero-dep headless recording hook: ?record=<name>&port=9998
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const recName = params.get('record');
+    if (!recName) return;
+    const port = params.get('port') || '9998';
+    const durMs = Math.min(15000, Math.max(3000, (Number(params.get('dur')) || 8) * 1000));
+    let cancelled = false;
+
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      const canvas = document.querySelector('canvas') as HTMLCanvasElement | null;
+      if (!canvas || typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
+        document.title = 'RECORD_ERROR:no_canvas_or_mediarecorder';
+        return;
+      }
+      const samples: Array<Record<string, number>> = [];
+      const sampleInterval = setInterval(() => {
+        const p = (window as any).__BEAVER_PERF__;
+        if (p) samples.push({ t: Date.now(), ...p });
+      }, 500);
+
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+        ? 'video/webm;codecs=vp8'
+        : 'video/webm';
+      const stream = canvas.captureStream(30);
+      const chunks: Blob[] = [];
+      const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_000_000 });
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        clearInterval(sampleInterval);
+        try {
+          const blob = new Blob(chunks, { type: mimeType });
+          await fetch(`http://127.0.0.1:${port}/save/${recName}.webm`, { method: 'POST', body: blob });
+          await fetch(`http://127.0.0.1:${port}/save/${recName}.json`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: recName, canvasW: canvas.width, canvasH: canvas.height, samples }),
+          });
+          document.title = `RECORD_DONE:${recName}`;
+        } catch (err) {
+          document.title = `RECORD_ERROR:${String(err)}`;
+        }
+      };
+      document.title = `RECORDING:${recName}`;
+      recorder.start(250);
+      setTimeout(() => {
+        if (recorder.state === 'recording') recorder.stop();
+      }, durMs);
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, []);
 
   const ftColor = frameTime <= 10 ? '#4ade80' : frameTime <= 16.6 ? '#facc15' : '#ef4444';

@@ -167,6 +167,8 @@ export function Game() {
         settingsChanged = true;
       }
 
+      const enableAutopilot = params.get('autopilot') === '1';
+
       const zone = params.get('zone');
       if (zone === 'mountain' || zone === 'pond' || zone === 'otter' || zone === 'estuary') {
         let targetZ = 0;
@@ -217,11 +219,12 @@ export function Game() {
         if (Number.isFinite(parsedTod)) nextTod = ((parsedTod % 1) + 1) % 1;
       }
 
-      if (settingsChanged || nextPlayerPos || nextGameState !== store.gameState || nextFlyoverSeg !== null || nextTod !== null) {
+      if (settingsChanged || nextPlayerPos || nextGameState !== store.gameState || nextFlyoverSeg !== null || nextTod !== null || enableAutopilot) {
         useGameStore.setState(s => ({
           ...(settingsChanged ? { settings: { ...s.settings, ...nextSettings } } : {}),
           ...(nextPlayerPos ? { playerPosition: nextPlayerPos } : {}),
           ...(nextGameState !== store.gameState ? { gameState: nextGameState } : {}),
+          ...(enableAutopilot ? { autopilot: true } : {}),
           ...(nextTod !== null ? { timeOfDay: nextTod } : {}),
           ...(nextFlyoverSeg !== null
             ? {

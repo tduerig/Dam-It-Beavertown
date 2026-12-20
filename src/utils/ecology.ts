@@ -2,7 +2,11 @@ import { useGameStore } from '../store';
 import { getTerrainHeight, CHUNK_SIZE, worldToChunkKey } from './terrain';
 import { floraCache, FloraItem } from './floraCache';
 import { waterEngine } from './WaterEngine';
-import { getGlobalStamp } from './terrainOffsets';
+import { getGlobalStamp, getInterpolatedOffset, getLastModAgeMs } from './terrainOffsets';
+
+/** How long freshly built dam mud must settle before tiny saplings may sprout. */
+export const DAM_SETTLE_DELAY_MS = 180_000;
+const DAM_OFFSET_THRESHOLD = 0.12;
 
 export function propagateForest(customEng?: any, customPos?: [number, number, number]) {
   const state = useGameStore.getState();
@@ -67,9 +71,12 @@ export function propagateForest(customEng?: any, customPos?: [number, number, nu
               triggered = true;
           }
       }
-      // Dry land saplings — light-proxy: no tree within 4 tiles
+      // Dry land saplings — light-proxy: no tree within 4 tiles.
+      // Fresh dam mud stays clear until it settles (no instant trees popping up on a new dam).
       else if (height > -1 && height < 12 && depth <= 0.01) {
-          const hasLight = !items.some((t: FloraItem) =>
+          const isFreshDam = Math.abs(getInterpolatedOffset(rx, rz)) > DAM_OFFSET_THRESHOLD &&
+              getLastModAgeMs(rx, rz) < DAM_SETTLE_DELAY_MS;
+          const hasLight = !isFreshDam && !items.some((t: FloraItem) =>
               ['sapling', 'small', 'big'].includes(t.type) &&
               Math.sqrt((t.position[0] - rx) ** 2 + (t.position[2] - rz) ** 2) < 4
           );
@@ -85,10 +92,20 @@ export function propagateForest(customEng?: any, customPos?: [number, number, nu
       }
   }
   
-  // Growth stage transitions
+  // Growth stage transitions (settled dam mud may sprout small trees over time, never giant 'big' trees)
   floraCache.getAllChunks().forEach(chunk => {
       chunk.forEach(tree => {
-          if (tree.type === 'sapling' && Math.random() < 0.6) {
+          const [tx, , tz] = tree.position;
+          const onDam = Math.abs(getInterpolatedOffset(tx, tz)) > DAM_OFFSET_THRESHOLD;
+          if (onDam) {
+              const settled = getLastModAgeMs(tx, tz) >= DAM_SETTLE_DELAY_MS;
+              if (settled && tree.type === 'sapling' && Math.random() < 0.08) {
+                  tree.type = 'small';
+                  triggered = true;
+              }
+              return;
+          }
+          if (tree.type === 'sapling' && Math.random() < 0.25) {
               tree.type = 'small';
               triggered = true;
           } else if (tree.type === 'small' && Math.random() < 0.05) {
