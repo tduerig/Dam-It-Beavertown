@@ -1,0 +1,572 @@
+{
+  "withoutBeaver": {
+    "withBeaver": false,
+    "avgUpstreamDepth": 5.51,
+    "lilyCount": 10,
+    "cattailCount": 5,
+    "telemetry": {
+      "fish": 48,
+      "fishFry": 2,
+      "fishAdult": 39,
+      "frog": 10,
+      "turtle": 5,
+      "otter": 8,
+      "bear": 5,
+      "orca": 4,
+      "gull": 10,
+      "seal": 7,
+      "goat": 5,
+      "dipper": 4,
+      "salmon": 18,
+      "heron": 2,
+      "duck": 7,
+      "eagle": 3,
+      "woodpecker": 4,
+      "insect": 20,
+      "fishEaten": 19,
+      "frogsEaten": 0,
+      "otterHops": 29,
+      "otterSlides": 1,
+      "fishSpawned": 41,
+      "fishWashedOut": 0,
+      "salmonDamLeaps": 0,
+      "salmonBlocked": 15,
+      "bearSalmonCaught": 0,
+      "heronStrikes": 1,
+      "eagleStoops": 3,
+      "frogInsectSnaps": 128,
+      "avgOtterEnergy": 0.74,
+      "wetlandMaturity": 100,
+      "waterClarity": 89
+    },
+    "species": {
+      "bear": {
+        "active": 5,
+        "meanSpeed": 1.48,
+        "spreadX": 50.6,
+        "spreadZ": 102.2,
+        "pctPingPong": 0.2,
+        "pctDry": 0,
+        "pctStuck": 50.7,
+        "states": {
+          "fish_riffle": 758,
+          "forage": 592
+        },
+        "flags": [
+          "stuck 50.7%"
+        ]
+      },
+      "orca": {
+        "active": 4,
+        "meanSpeed": 4.62,
+        "spreadX": 46,
+        "spreadZ": 75.6,
+        "pctPingPong": 1.2,
+        "pctDry": 90.1,
+        "pctStuck": 0.7,
+        "states": {
+          "cruise": 973,
+          "breach": 107
+        },
+        "flags": [
+          "dry 90.1%"
+        ]
+      },
+      "fish": {
+        "active": 48,
+        "meanSpeed": 1.17,
+        "spreadX": 30.6,
+        "spreadZ": 73.3,
+        "pctPingPong": 6.1,
+        "pctDry": 0.2,
+        "pctStuck": 0.4,
+        "states": {
+          "school": 7702,
+          "flee": 1107,
+          "dart": 2205,
+          "jump": 107,
+          "stranded": 158
+        },
+        "flags": []
+      },
+      "frog": {
+        "active": 10,
+        "meanSpeed": 0.11,
+        "spreadX": 12.3,
+        "spreadZ": 3.5,
+        "pctPingPong": 0,
+        "pctDry": 0,
+        "pctStuck": 41.1,
+        "states": {
+          "rest": 1450,
+          "croak": 1028,
+          "leap": 33
+        },
+        "flags": []
+      },
+      "turtle": {
+        "active": 5,
+        "meanSpeed": 0.71,
+        "spreadX": 13.9,
+        "spreadZ": 23.9,
+        "pctPingPong": 0,
+        "pctDry": 0,
+        "pctStuck": 0,
+        "states": {
+          "paddle": 1296
+        },
+        "flags": []
+      },
+      "otter": {
+        "active": 8,
+        "meanSpeed": 3.79,
+        "spreadX": 26.4,
+        "spreadZ": 108.9,
+        "pctPingPong": 0.1,
+        "pctDry": 0,
+        "pctStuck": 9.7,
+        "states": {
+          "frolic": 1555,
+          "hunt": 136,
+          "eat": 156,
+          "hop": 124
+        },
+        "flags": []
+      },
+      "gull": {
+        "active": 10,
+        "meanSpeed": 8.01,
+        "spreadX": 81.8,
+        "spreadZ": 143.7,
+        "pctPingPong": 1.5,
+        "pctDry": 0,
+        "pctStuck": 0,
+        "states": {
+          "glide": 2349,
+          "swoop": 351
+        },
+        "flags": []
+      },
+      "seal": {
+        "active": 7,
+        "meanSpeed": 2.85,
+        "spreadX": 46.9,
+        "spreadZ": 102.7,
+        "pctPingPong": 0.1,
+        "pctDry": 0,
+        "pctStuck": 4,
+        "states": {
+          "swim": 1649,
+          "bask": 241
+        },
+        "flags": []
+      },
+      "goat": {
+        "active": 5,
+        "meanSpeed": 0.88,
+        "spreadX": 157.2,
+        "spreadZ": 121.4,
+        "pctPingPong": 0,
+        "pctDry": 0,
+        "pctStuck": 8.5,
+        "states": {
+          "graze": 961,
+          "hop_ledge": 389
+        },
+        "flags": []
+      },
+      "dipper": {
+        "active": 4,
+        "meanSpeed": 2.4,
+        "spreadX": 18.1,
+        "spreadZ": 87.7,
+        "pctPingPong": 3.4,
+        "pctDry": 0,
+        "pctStuck": 57.9,
+        "states": {
+          "bob": 685,
+          "dive": 395
+        },
+        "flags": [
+          "stuck 57.9%"
+        ]
+      },
+      "salmon": {
+        "active": 18,
+        "meanSpeed": 4.16,
+        "spreadX": 21.4,
+        "spreadZ": 224.9,
+        "pctPingPong": 2.1,
+        "pctDry": 6.6,
+        "pctStuck": 0.1,
+        "states": {
+          "migrate": 3247,
+          "blocked": 1613
+        },
+        "flags": [
+          "dry 6.6%"
+        ]
+      },
+      "heron": {
+        "active": 2,
+        "meanSpeed": 1.26,
+        "spreadX": 17.5,
+        "spreadZ": 61.7,
+        "pctPingPong": 0,
+        "pctDry": 0,
+        "pctStuck": 0.6,
+        "states": {
+          "stalk": 114,
+          "wade": 423,
+          "strike": 3
+        },
+        "flags": []
+      },
+      "duck": {
+        "active": 7,
+        "meanSpeed": 0.73,
+        "spreadX": 16,
+        "spreadZ": 8.3,
+        "pctPingPong": 0,
+        "pctDry": 0,
+        "pctStuck": 64,
+        "states": {
+          "glide": 1642,
+          "dabble": 194
+        },
+        "flags": [
+          "stuck 64%"
+        ]
+      },
+      "eagle": {
+        "active": 3,
+        "meanSpeed": 8.48,
+        "spreadX": 72.8,
+        "spreadZ": 194,
+        "pctPingPong": 0.4,
+        "pctDry": 0,
+        "pctStuck": 4,
+        "states": {
+          "soar": 759,
+          "stoop": 51
+        },
+        "flags": []
+      },
+      "woodpecker": {
+        "active": 4,
+        "meanSpeed": 4.04,
+        "spreadX": 37.9,
+        "spreadZ": 127,
+        "pctPingPong": 0.6,
+        "pctDry": 0,
+        "pctStuck": 0,
+        "states": {
+          "drum": 356,
+          "flit": 724
+        },
+        "woodpeckerTrunkDistAvg": 0.73,
+        "woodpeckerYawErrMax": 0,
+        "flags": []
+      },
+      "insect": {
+        "active": 20,
+        "meanSpeed": 2.21,
+        "spreadX": 18.7,
+        "spreadZ": 12.5,
+        "pctPingPong": 2.7,
+        "pctDry": 0,
+        "pctStuck": 29.1,
+        "states": {
+          "dragonfly": 5130
+        },
+        "flags": []
+      }
+    }
+  },
+  "withBeaver": {
+    "withBeaver": true,
+    "avgUpstreamDepth": 5.51,
+    "lilyCount": 26,
+    "cattailCount": 4,
+    "telemetry": {
+      "fish": 48,
+      "fishFry": 4,
+      "fishAdult": 35,
+      "frog": 20,
+      "turtle": 10,
+      "otter": 8,
+      "bear": 5,
+      "orca": 4,
+      "gull": 10,
+      "seal": 7,
+      "goat": 5,
+      "dipper": 4,
+      "salmon": 18,
+      "heron": 1,
+      "duck": 10,
+      "eagle": 3,
+      "woodpecker": 4,
+      "insect": 32,
+      "fishEaten": 24,
+      "frogsEaten": 0,
+      "otterHops": 20,
+      "otterSlides": 2,
+      "fishSpawned": 46,
+      "fishWashedOut": 0,
+      "salmonDamLeaps": 9,
+      "salmonBlocked": 14,
+      "bearSalmonCaught": 0,
+      "heronStrikes": 1,
+      "eagleStoops": 4,
+      "frogInsectSnaps": 153,
+      "avgOtterEnergy": 0.85,
+      "wetlandMaturity": 100,
+      "waterClarity": 98
+    },
+    "species": {
+      "bear": {
+        "active": 5,
+        "meanSpeed": 1.58,
+        "spreadX": 50.3,
+        "spreadZ": 113.6,
+        "pctPingPong": 0.1,
+        "pctDry": 0,
+        "pctStuck": 46.5,
+        "states": {
+          "fish_riffle": 836,
+          "forage": 514
+        },
+        "flags": [
+          "stuck 46.5%"
+        ]
+      },
+      "orca": {
+        "active": 4,
+        "meanSpeed": 4.67,
+        "spreadX": 46,
+        "spreadZ": 77.5,
+        "pctPingPong": 1.3,
+        "pctDry": 89.5,
+        "pctStuck": 1.1,
+        "states": {
+          "cruise": 967,
+          "breach": 113
+        },
+        "flags": [
+          "dry 89.5%"
+        ]
+      },
+      "fish": {
+        "active": 48,
+        "meanSpeed": 1.41,
+        "spreadX": 31.4,
+        "spreadZ": 81.5,
+        "pctPingPong": 5.4,
+        "pctDry": 0.2,
+        "pctStuck": 0.2,
+        "states": {
+          "school": 7178,
+          "flee": 2064,
+          "dart": 2134,
+          "jump": 99,
+          "stranded": 92
+        },
+        "flags": []
+      },
+      "frog": {
+        "active": 20,
+        "meanSpeed": 1.16,
+        "spreadX": 18.4,
+        "spreadZ": 17.5,
+        "pctPingPong": 0,
+        "pctDry": 0,
+        "pctStuck": 26.3,
+        "states": {
+          "rest": 2936,
+          "croak": 1213,
+          "leap": 549
+        },
+        "flags": []
+      },
+      "turtle": {
+        "active": 10,
+        "meanSpeed": 0.72,
+        "spreadX": 13.9,
+        "spreadZ": 39.1,
+        "pctPingPong": 0.1,
+        "pctDry": 0,
+        "pctStuck": 0,
+        "states": {
+          "paddle": 2511
+        },
+        "flags": []
+      },
+      "otter": {
+        "active": 8,
+        "meanSpeed": 3.25,
+        "spreadX": 35.4,
+        "spreadZ": 129.1,
+        "pctPingPong": 0.3,
+        "pctDry": 0,
+        "pctStuck": 21.7,
+        "states": {
+          "frolic": 1455,
+          "eat": 204,
+          "hop": 80,
+          "hunt": 146,
+          "slide": 1
+        },
+        "flags": []
+      },
+      "gull": {
+        "active": 10,
+        "meanSpeed": 8,
+        "spreadX": 83.1,
+        "spreadZ": 144.6,
+        "pctPingPong": 1.8,
+        "pctDry": 0,
+        "pctStuck": 0,
+        "states": {
+          "glide": 2376,
+          "swoop": 324
+        },
+        "flags": []
+      },
+      "seal": {
+        "active": 7,
+        "meanSpeed": 2.97,
+        "spreadX": 46.9,
+        "spreadZ": 102.6,
+        "pctPingPong": 0.1,
+        "pctDry": 0,
+        "pctStuck": 3.6,
+        "states": {
+          "swim": 1698,
+          "bask": 192
+        },
+        "flags": []
+      },
+      "goat": {
+        "active": 5,
+        "meanSpeed": 1.01,
+        "spreadX": 155.8,
+        "spreadZ": 118.3,
+        "pctPingPong": 0,
+        "pctDry": 0,
+        "pctStuck": 9.7,
+        "states": {
+          "graze": 905,
+          "hop_ledge": 445
+        },
+        "flags": []
+      },
+      "dipper": {
+        "active": 4,
+        "meanSpeed": 2.16,
+        "spreadX": 18.1,
+        "spreadZ": 87.3,
+        "pctPingPong": 1.2,
+        "pctDry": 0,
+        "pctStuck": 62.5,
+        "states": {
+          "bob": 696,
+          "dive": 384
+        },
+        "flags": [
+          "stuck 62.5%"
+        ]
+      },
+      "salmon": {
+        "active": 18,
+        "meanSpeed": 4.17,
+        "spreadX": 21.4,
+        "spreadZ": 224.9,
+        "pctPingPong": 2.1,
+        "pctDry": 6.6,
+        "pctStuck": 0,
+        "states": {
+          "migrate": 3235,
+          "blocked": 1587,
+          "leap": 38
+        },
+        "flags": [
+          "dry 6.6%"
+        ]
+      },
+      "heron": {
+        "active": 1,
+        "meanSpeed": 1.11,
+        "spreadX": 15.9,
+        "spreadZ": 44.1,
+        "pctPingPong": 0,
+        "pctDry": 0,
+        "pctStuck": 1.5,
+        "states": {
+          "stalk": 80,
+          "strike": 3,
+          "wade": 187
+        },
+        "flags": []
+      },
+      "duck": {
+        "active": 10,
+        "meanSpeed": 0.99,
+        "spreadX": 15.1,
+        "spreadZ": 15.7,
+        "pctPingPong": 0,
+        "pctDry": 0,
+        "pctStuck": 53.4,
+        "states": {
+          "glide": 2305,
+          "dabble": 206
+        },
+        "flags": [
+          "stuck 53.4%"
+        ]
+      },
+      "eagle": {
+        "active": 3,
+        "meanSpeed": 8.74,
+        "spreadX": 72.8,
+        "spreadZ": 194,
+        "pctPingPong": 0.3,
+        "pctDry": 0,
+        "pctStuck": 3.8,
+        "states": {
+          "soar": 742,
+          "stoop": 68
+        },
+        "flags": []
+      },
+      "woodpecker": {
+        "active": 4,
+        "meanSpeed": 3.88,
+        "spreadX": 31.4,
+        "spreadZ": 127.1,
+        "pctPingPong": 0.4,
+        "pctDry": 0,
+        "pctStuck": 0.3,
+        "states": {
+          "drum": 382,
+          "flit": 698
+        },
+        "woodpeckerTrunkDistAvg": 0.74,
+        "woodpeckerYawErrMax": 0,
+        "flags": []
+      },
+      "insect": {
+        "active": 32,
+        "meanSpeed": 2.47,
+        "spreadX": 22.3,
+        "spreadZ": 20.1,
+        "pctPingPong": 2.6,
+        "pctDry": 0,
+        "pctStuck": 22.5,
+        "states": {
+          "dragonfly": 7452
+        },
+        "flags": []
+      }
+    }
+  }
+}

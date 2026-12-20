@@ -115,4 +115,37 @@ describe('SkyLighting & Full Watershed Cast Interactions', () => {
     expect(tel.salmonBlocked).toBeGreaterThan(0);
     expect(tel.salmonDamLeaps).toBe(0);
   });
+
+  it('keeps woodpeckers clinging to real tree trunks facing inward (never drumming in mid-air)', () => {
+    const engineNoTrees = new WildlifeEngine({
+      ...makeWatershedMock(true),
+      getAllFloraChunks: () => [[]],
+    });
+    engineNoTrees.setSimQuality('high');
+    engineNoTrees.reset(123);
+    for (let t = 0; t < 180; t++) {
+      engineNoTrees.tick(0, 1.5, 10, 1 / 30);
+      for (const wp of engineNoTrees.woodpeckers) {
+        if (wp.active) expect(wp.state).not.toBe('drum');
+      }
+    }
+
+    const engineWithTrees = new WildlifeEngine(makeWatershedMock(true));
+    engineWithTrees.setSimQuality('high');
+    engineWithTrees.reset(456);
+    for (let t = 0; t < 360; t++) {
+      engineWithTrees.tick(0, 1.5, 10, 1 / 30);
+      for (const wp of engineWithTrees.woodpeckers) {
+        if (!wp.active || wp.state !== 'drum') continue;
+        const distToTrunk = Math.hypot(wp.x - wp.homeX, wp.z - wp.homeZ);
+        // Must cling tightly to trunk bark (never far out in mid-air)
+        expect(distToTrunk).toBeGreaterThan(0.5);
+        expect(distToTrunk).toBeLessThan(2.0);
+        // Must face inward toward the trunk center
+        const expectedYaw = Math.atan2(wp.homeX - wp.x, wp.homeZ - wp.z);
+        const yawErr = Math.abs(Math.atan2(Math.sin(wp.yaw - expectedYaw), Math.cos(wp.yaw - expectedYaw)));
+        expect(yawErr).toBeLessThan(0.02);
+      }
+    }
+  });
 });

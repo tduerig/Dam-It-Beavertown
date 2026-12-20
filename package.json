@@ -9,6 +9,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
+    "bestiary:generate": "CI=1 EXPO_NO_TELEMETRY=1 npx expo export --platform web --max-workers 2 && python3 scripts/generate_bestiary_manual.py",
     "build:android": "EAS_NO_VCS=1 npx --yes eas-cli build --platform android --profile production --no-wait --non-interactive",
     "build:android:apk": "EAS_NO_VCS=1 npx --yes eas-cli build --platform android --profile preview --no-wait --non-interactive",
     "build:ios": "EAS_NO_VCS=1 npx --yes eas-cli build --platform ios --profile production --no-wait --non-interactive",

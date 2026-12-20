@@ -6,7 +6,7 @@ import { CHUNK_SIZE } from '../utils/terrain';
 import { waterEngine } from '../utils/WaterEngine';
 import { getSimConfig, getGraphicsConfig, getRenderConfig, createMaterial, updateCachedConfigs } from '../utils/qualityTier';
 import { wildlifeEngine, WildlifeEntity } from '../utils/wildlifeEngine';
-import { SPECIES_CONFIGS, WILDLIFE_POOL_CAPS } from '../utils/wildlifeConfig';
+import { SPECIES_CONFIGS, WILDLIFE_POOL_CAPS, WildlifeSpeciesId } from '../utils/wildlifeConfig';
 import { soundEngine } from '../utils/SoundEngine';
 import { reportWildlifeTickCost } from './PerfOverlay';
 
@@ -353,15 +353,39 @@ function buildDipperGeometry(): THREE.BufferGeometry {
 }
 
 function buildSalmonGeometry(): THREE.BufferGeometry {
-  const pal = SPECIES_CONFIGS.salmon.palette;
+  // Authentic spawning sockeye/coho Pacific salmon: tapered fusiform body,
+  // smooth silver-cream ventral flank, olive-teal head w/ kype jaw, eyes, dorsal/pectoral/adipose fins & forked caudal tail.
+  const bodyColor = '#cf4d3f';   // warm spawning vermilion-coral
+  const bellyColor = '#e6ddd0';  // soft silver-cream underside
+  const headColor = '#285249';   // deep olive-teal head/back
+  const finColor = '#9b3e33';    // dusty rose-crimson fins
+  const eyeColor = '#0f172a';
   return mergeColoredParts([
-    // Spawning crimson-coral Pacific salmon fuselage
-    { geo: new THREE.OctahedronGeometry(0.32, 0), color: pal.primary, scale: [0.46, 0.72, 2.25] },
-    // Silvery belly
-    { geo: new THREE.BoxGeometry(0.2, 0.12, 0.82), color: pal.secondary, pos: [0, -0.14, 0.05] },
-    // Olive-emerald spawning head & forked tail
-    { geo: new THREE.ConeGeometry(0.18, 0.34, 4), color: pal.accent, pos: [0, 0.02, 0.62], rot: [Math.PI / 2, 0, 0] },
-    { geo: new THREE.ConeGeometry(0.24, 0.38, 3), color: pal.accent, pos: [0, 0, -0.78], rot: [Math.PI / 2, 0, 0], scale: [0.3, 1.0, 1.0] },
+    // Main fusiform torso (tapered cylinder-like low-poly profile, no overhanging seam)
+    { geo: new THREE.CylinderGeometry(0.16, 0.14, 0.62, 6), color: bodyColor, pos: [0, 0.01, -0.02], rot: [Math.PI / 2, 0, 0], scale: [0.68, 1.0, 1.32] },
+    // Rear peduncle taper into tail
+    { geo: new THREE.CylinderGeometry(0.06, 0.14, 0.34, 6), color: bodyColor, pos: [0, 0.0, -0.48], rot: [Math.PI / 2, 0, 0], scale: [0.58, 1.0, 1.08] },
+    // Smooth integrated ventral belly keel (no blocky brick corners)
+    { geo: new THREE.CylinderGeometry(0.11, 0.09, 0.56, 5), color: bellyColor, pos: [0, -0.09, -0.02], rot: [Math.PI / 2, 0, 0], scale: [0.68, 1.0, 0.82] },
+    // Olive-teal dorsal ridge
+    { geo: new THREE.CylinderGeometry(0.10, 0.09, 0.56, 5), color: headColor, pos: [0, 0.12, 0.02], rot: [Math.PI / 2, 0, 0], scale: [0.62, 1.0, 0.72] },
+    // Flush rounded olive-teal head & slight hooked kype snout
+    { geo: new THREE.CylinderGeometry(0.11, 0.16, 0.30, 6), color: headColor, pos: [0, 0.01, 0.42], rot: [Math.PI / 2, 0, 0], scale: [0.68, 1.0, 1.18] },
+    { geo: new THREE.BoxGeometry(0.09, 0.06, 0.12), color: headColor, pos: [0, -0.03, 0.58], rot: [0.35, 0, 0] },
+    // Recessed dark bead eyes with subtle pale rim
+    { geo: new THREE.BoxGeometry(0.03, 0.055, 0.055), color: '#f1f5f9', pos: [-0.088, 0.05, 0.44] },
+    { geo: new THREE.BoxGeometry(0.03, 0.055, 0.055), color: '#f1f5f9', pos: [0.088, 0.05, 0.44] },
+    { geo: new THREE.BoxGeometry(0.035, 0.032, 0.032), color: eyeColor, pos: [-0.096, 0.05, 0.446] },
+    { geo: new THREE.BoxGeometry(0.035, 0.032, 0.032), color: eyeColor, pos: [0.096, 0.05, 0.446] },
+    // Swept dorsal fin + tiny adipose fin
+    { geo: new THREE.ConeGeometry(0.11, 0.24, 3), color: finColor, pos: [0, 0.23, 0.02], rot: [-0.55, 0, 0], scale: [0.22, 1.0, 1.15] },
+    { geo: new THREE.ConeGeometry(0.045, 0.09, 3), color: headColor, pos: [0, 0.14, -0.34], rot: [-0.6, 0, 0], scale: [0.25, 1.0, 0.9] },
+    // Angled pectoral fins (left & right)
+    { geo: new THREE.BoxGeometry(0.18, 0.022, 0.09), color: finColor, pos: [-0.14, -0.08, 0.18], rot: [0.15, 0.48, -0.35] },
+    { geo: new THREE.BoxGeometry(0.18, 0.022, 0.09), color: finColor, pos: [0.14, -0.08, 0.18], rot: [0.15, -0.48, 0.35] },
+    // Forked caudal tail (upper & lower swept lobes)
+    { geo: new THREE.BoxGeometry(0.032, 0.19, 0.24), color: headColor, pos: [0, 0.09, -0.73], rot: [0.42, 0, 0] },
+    { geo: new THREE.BoxGeometry(0.032, 0.19, 0.24), color: headColor, pos: [0, -0.09, -0.73], rot: [-0.42, 0, 0] },
   ]);
 }
 
@@ -410,26 +434,134 @@ function buildEagleGeometry(): THREE.BufferGeometry {
 }
 
 function buildWoodpeckerGeometry(): THREE.BufferGeometry {
-  const pal = SPECIES_CONFIGS.woodpecker.palette;
+  // Pileated-inspired woodpecker: rich slate-charcoal cling torso, warm ivory neck/cheek stripes,
+  // sculpted swept-back crimson crest, sharp dark chisel beak, bead eyes, folded barred wings,
+  // stiff wedged prop tail & perched feet.
+  const bodyDark = '#242c38';    // rich slate-charcoal (catches light)
+  const wingLight = '#e6e2d8';   // warm ivory shoulder/cheek accent
+  const crestRed = '#c92a2a';    // sculpted warm crimson
+  const beakDark = '#3f4754';
+  const footColor = '#333b48';
   return mergeColoredParts([
-    { geo: new THREE.BoxGeometry(0.2, 0.34, 0.24), color: pal.primary, pos: [0, 0, 0] },
-    { geo: new THREE.BoxGeometry(0.22, 0.18, 0.14), color: pal.secondary, pos: [0, 0.04, 0.08] },
-    // Bright crimson crest
-    { geo: new THREE.ConeGeometry(0.08, 0.18, 4), color: pal.accent, pos: [0, 0.24, 0.04], rot: [-0.25, 0, 0] },
-    // Chisel beak
-    { geo: new THREE.ConeGeometry(0.035, 0.18, 4), color: pal.secondary, pos: [0, 0.16, 0.2], rot: [Math.PI / 2, 0, 0] },
+    // Tapered upright-clinging torso (tilted ~28°)
+    { geo: new THREE.CylinderGeometry(0.095, 0.125, 0.32, 6), color: bodyDark, pos: [0, 0.05, -0.02], rot: [0.42, 0, 0], scale: [0.95, 1.0, 0.9] },
+    // Warm ivory breast & throat patch
+    { geo: new THREE.CylinderGeometry(0.068, 0.088, 0.22, 5), color: wingLight, pos: [0, 0.06, 0.055], rot: [0.42, 0, 0], scale: [0.85, 1.0, 0.62] },
+    // Distinct smaller rounded head
+    { geo: new THREE.DodecahedronGeometry(0.095, 0), color: bodyDark, pos: [0, 0.26, 0.06], scale: [0.92, 0.88, 1.08] },
+    // Crisp warm ivory cheek stripes (left & right, NOT a wrap-around visor)
+    { geo: new THREE.BoxGeometry(0.026, 0.042, 0.14), color: wingLight, pos: [-0.082, 0.245, 0.075], rot: [-0.15, 0.08, 0] },
+    { geo: new THREE.BoxGeometry(0.026, 0.042, 0.14), color: wingLight, pos: [0.082, 0.245, 0.075], rot: [-0.15, -0.08, 0] },
+    // Small dark bead eyes
+    { geo: new THREE.BoxGeometry(0.022, 0.026, 0.026), color: '#090d16', pos: [-0.084, 0.275, 0.11] },
+    { geo: new THREE.BoxGeometry(0.022, 0.026, 0.026), color: '#090d16', pos: [0.084, 0.275, 0.11] },
+    // Sculpted swept-back crimson crest (2 stepped low facets trailing backward)
+    { geo: new THREE.BoxGeometry(0.062, 0.055, 0.14), color: crestRed, pos: [0, 0.34, 0.03], rot: [-0.28, 0, 0] },
+    { geo: new THREE.ConeGeometry(0.042, 0.14, 4), color: crestRed, pos: [0, 0.355, -0.05], rot: [-1.18, 0, 0], scale: [0.72, 1.0, 0.85] },
+    // Sharp dark chisel beak centered cleanly on face
+    { geo: new THREE.ConeGeometry(0.028, 0.18, 4), color: beakDark, pos: [0, 0.252, 0.21], rot: [Math.PI / 2, 0, 0] },
+    // Folded dark wings with crisp ivory shoulder bars
+    { geo: new THREE.BoxGeometry(0.048, 0.26, 0.13), color: bodyDark, pos: [-0.115, 0.07, -0.05], rot: [0.46, -0.1, 0.14] },
+    { geo: new THREE.BoxGeometry(0.048, 0.26, 0.13), color: bodyDark, pos: [0.115, 0.07, -0.05], rot: [0.46, 0.1, -0.14] },
+    { geo: new THREE.BoxGeometry(0.054, 0.075, 0.10), color: wingLight, pos: [-0.118, 0.12, -0.015], rot: [0.46, -0.1, 0.14] },
+    { geo: new THREE.BoxGeometry(0.054, 0.075, 0.10), color: wingLight, pos: [0.118, 0.12, -0.015], rot: [0.46, 0.1, -0.14] },
+    // Stiff wedged prop tail angled down behind torso
+    { geo: new THREE.ConeGeometry(0.068, 0.24, 4), color: bodyDark, pos: [0, -0.15, -0.15], rot: [-2.68, 0, 0], scale: [1.05, 1.0, 0.34] },
+    // Perched feet tucked under torso
+    { geo: new THREE.BoxGeometry(0.032, 0.05, 0.075), color: footColor, pos: [-0.055, -0.11, 0.035] },
+    { geo: new THREE.BoxGeometry(0.032, 0.05, 0.075), color: footColor, pos: [0.055, -0.11, 0.035] },
   ]);
 }
 
 function buildInsectGeometry(): THREE.BufferGeometry {
-  const pal = SPECIES_CONFIGS.insect.palette;
+  // Pacific Northwest Dragonfly: distinct faceted head w/ large amber-dark eyes,
+  // rounded teal-emerald thorax, slim banded tapered abdomen, 4 swept teardrop wings
+  // attached cleanly at thorax sides in a shallow V dihedral (zero body clipping), & tucked legs.
+  const thoraxCol = '#0f766e';   // deep iridescent teal
+  const abdomenCol = '#14b8a6';  // bright emerald-cyan abdomen
+  const bandCol = '#0d4f4a';     // dark segment bands
+  const headCol = '#134e4a';
+  const eyeCol = '#f59e0b';      // jewel amber compound eyes
+  const wingCol = '#bae6fd';     // airy ice-blue gossamer wings
   return mergeColoredParts([
-    // Slender iridescent body / glowing abdomen
-    { geo: new THREE.OctahedronGeometry(0.09, 0), color: pal.secondary, scale: [0.65, 0.65, 1.9] },
-    // Swept gossamer wings
-    { geo: new THREE.BoxGeometry(0.34, 0.02, 0.09), color: pal.primary, pos: [0, 0.03, 0.02] },
+    // Head + prominent compound eyes
+    { geo: new THREE.DodecahedronGeometry(0.042, 0), color: headCol, pos: [0, 0.02, 0.145] },
+    { geo: new THREE.DodecahedronGeometry(0.025, 0), color: eyeCol, pos: [-0.034, 0.028, 0.16] },
+    { geo: new THREE.DodecahedronGeometry(0.025, 0), color: eyeCol, pos: [0.034, 0.028, 0.16] },
+    // Rounded sculpted thorax
+    { geo: new THREE.DodecahedronGeometry(0.058, 0), color: thoraxCol, pos: [0, 0.025, 0.06], scale: [0.88, 0.92, 1.25] },
+    // Slender segmented tapered abdomen (3 segments + dark bands)
+    { geo: new THREE.CylinderGeometry(0.024, 0.028, 0.11, 5), color: abdomenCol, pos: [0, 0.018, -0.05], rot: [Math.PI / 2, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.022, 0.024, 0.10, 5), color: bandCol, pos: [0, 0.012, -0.14], rot: [Math.PI / 2 + 0.04, 0, 0] },
+    { geo: new THREE.CylinderGeometry(0.014, 0.021, 0.11, 5), color: abdomenCol, pos: [0, 0.005, -0.235], rot: [Math.PI / 2 + 0.07, 0, 0] },
+    // Forewings (wider, swept slightly forward, attached cleanly at thorax sides)
+    { geo: new THREE.BoxGeometry(0.24, 0.01, 0.056), color: wingCol, pos: [-0.155, 0.062, 0.085], rot: [0.06, -0.14, 0.22] },
+    { geo: new THREE.BoxGeometry(0.24, 0.01, 0.056), color: wingCol, pos: [0.155, 0.062, 0.085], rot: [0.06, 0.14, -0.22] },
+    // Hindwings (slightly shorter, swept gently back, shallow dihedral)
+    { geo: new THREE.BoxGeometry(0.21, 0.01, 0.048), color: '#e0f2fe', pos: [-0.14, 0.048, 0.02], rot: [-0.04, 0.2, 0.12] },
+    { geo: new THREE.BoxGeometry(0.21, 0.01, 0.048), color: '#e0f2fe', pos: [0.14, 0.048, 0.02], rot: [-0.04, -0.2, -0.12] },
+    // Tucked delicate legs under thorax
+    { geo: new THREE.BoxGeometry(0.012, 0.048, 0.012), color: bandCol, pos: [-0.032, -0.028, 0.085], rot: [0.45, 0, 0.25] },
+    { geo: new THREE.BoxGeometry(0.012, 0.048, 0.012), color: bandCol, pos: [0.032, -0.028, 0.085], rot: [0.45, 0, -0.25] },
+    { geo: new THREE.BoxGeometry(0.012, 0.048, 0.012), color: bandCol, pos: [-0.03, -0.026, 0.035], rot: [0.55, 0, 0.28] },
+    { geo: new THREE.BoxGeometry(0.012, 0.048, 0.012), color: bandCol, pos: [0.03, -0.026, 0.035], rot: [0.55, 0, -0.28] },
   ]);
 }
+
+/**
+ * Playable Beaver hero geometry (exact proportions from src/components/Beaver.tsx,
+ * rotated to canonical +Z forward so all Bestiary Studio models share one heading).
+ */
+export function buildBeaverGeometry(): THREE.BufferGeometry {
+  const geo = mergeColoredParts([
+    // Body
+    { geo: new THREE.BoxGeometry(1.2, 1.1, 1.6), color: '#8B4513', pos: [0, 0.55, 0] },
+    // Head base (offset [0, 0.6, -0.8] relative to body center)
+    { geo: new THREE.BoxGeometry(0.9, 0.9, 0.9), color: '#A0522D', pos: [0, 1.15, -0.8] },
+    // Ears
+    { geo: new THREE.SphereGeometry(0.2, 8, 8), color: '#5C4033', pos: [-0.4, 1.6, -0.8] },
+    { geo: new THREE.SphereGeometry(0.2, 8, 8), color: '#5C4033', pos: [0.4, 1.6, -0.8] },
+    // Eyes
+    { geo: new THREE.SphereGeometry(0.08, 8, 8), color: '#111827', pos: [-0.25, 1.35, -1.25] },
+    { geo: new THREE.SphereGeometry(0.08, 8, 8), color: '#111827', pos: [0.25, 1.35, -1.25] },
+    // Snout / nose
+    { geo: new THREE.BoxGeometry(0.4, 0.3, 0.2), color: '#3E2723', pos: [0, 1.15, -1.3] },
+    // Iconic buck teeth
+    { geo: new THREE.BoxGeometry(0.12, 0.25, 0.05), color: '#FFFFFF', pos: [-0.08, 0.95, -1.35] },
+    { geo: new THREE.BoxGeometry(0.12, 0.25, 0.05), color: '#FFFFFF', pos: [0.08, 0.95, -1.35] },
+    // Front paws / arms
+    { geo: new THREE.BoxGeometry(0.2, 0.5, 0.2), color: '#5C4033', pos: [-0.65, 0.25, -0.5] },
+    { geo: new THREE.BoxGeometry(0.2, 0.5, 0.2), color: '#5C4033', pos: [0.65, 0.25, -0.5] },
+    // Flat paddle tail (angled slightly down behind body)
+    { geo: new THREE.CylinderGeometry(0.5, 0.5, 1.2, 16), color: '#2F4F4F', pos: [0, 0.22, 1.38], rot: [Math.PI / 2 - 0.2, 0, 0], scale: [1, 1, 0.15] },
+  ]);
+  geo.rotateY(Math.PI);
+  return geo;
+}
+
+/**
+ * Exhaustive geometry builder registry keyed by WildlifeSpeciesId.
+ * Adding a new species to WildlifeSpeciesId automatically requires registering
+ * its geometry builder here, keeping both the live game and Bestiary Studio in sync.
+ */
+export const WILDLIFE_GEOMETRY_BUILDERS: Record<WildlifeSpeciesId, () => THREE.BufferGeometry> = {
+  bear: buildBearGeometry,
+  orca: buildOrcaGeometry,
+  fish: buildFishGeometry,
+  frog: buildFrogGeometry,
+  turtle: buildTurtleGeometry,
+  otter: buildOtterGeometry,
+  gull: buildGullGeometry,
+  seal: buildSealGeometry,
+  goat: buildGoatGeometry,
+  dipper: buildDipperGeometry,
+  salmon: buildSalmonGeometry,
+  heron: buildHeronGeometry,
+  duck: buildDuckGeometry,
+  eagle: buildEagleGeometry,
+  woodpecker: buildWoodpeckerGeometry,
+  insect: buildInsectGeometry,
+};
 
 export function WildlifeRenderer() {
   const bearRef = useRef<THREE.InstancedMesh>(null);

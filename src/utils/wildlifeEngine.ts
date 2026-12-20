@@ -272,6 +272,7 @@ export class WildlifeEngine {
   private readonly cattailCoords = new Float32Array(MAX_CACHED_CATTAILS * 3);
   private cattailCount = 0;
   private readonly treeCoords = new Float32Array(MAX_CACHED_TREES * 3);
+  private readonly treeScales = new Float32Array(MAX_CACHED_TREES);
   private treeCount = 0;
   private lilyRefreshTimer = 0;
 
@@ -651,6 +652,7 @@ export class WildlifeEngine {
           this.treeCoords[base] = item.position[0];
           this.treeCoords[base + 1] = item.position[1];
           this.treeCoords[base + 2] = item.position[2];
+          this.treeScales[tCount] = item.type === 'big' ? 2.8 : 1.0;
           tCount++;
         }
       }
@@ -3548,28 +3550,81 @@ export class WildlifeEngine {
   }
 
   // ── 16. Snag Woodpeckers (Forest Edge & Flooded-Tree Drummers) ───────────
+  /**
+   * Pick a real cached tree trunk inside the playable watershed and compute an
+   * exact surface-clinging perch point facing the trunk center.
+   * Stores the trunk center in (homeX, homeZ) so drumming always faces inward.
+   */
+  private pickWoodpeckerPerch(e: WildlifeEntity): boolean {
+    if (this.treeCount <= 0) return false;
+    let chosenIdx = -1;
+    for (let tries = 0; tries < 12; tries++) {
+      const idx = Math.floor(this.rng() * this.treeCount);
+      const tz = this.treeCoords[idx * 3 + 2];
+      if (tz >= -78 && tz <= 108) {
+        chosenIdx = idx;
+        break;
+      }
+    }
+    if (chosenIdx < 0) chosenIdx = Math.floor(this.rng() * this.treeCount);
+
+    const base = chosenIdx * 3;
+    const tx = this.treeCoords[base];
+    const ty = this.treeCoords[base + 1];
+    const tz = this.treeCoords[base + 2];
+    const scale = this.treeScales[chosenIdx] || 1.0;
+
+    // CylinderGeometry(0.4, 0.6, 4, 8) centered at ty + 2 * scale:
+    // radius tapers linearly from 0.6*scale (base) to 0.4*scale (crown).
+    const t = 0.36 + this.rng() * 0.28;
+    const trunkR = (0.6 - 0.2 * t) * scale;
+    const angle = this.rng() * Math.PI * 2;
+    const perchOffset = trunkR + 0.24;
+
+    e.homeX = tx;
+    e.homeZ = tz;
+    e.targetX = tx + Math.cos(angle) * perchOffset;
+    e.targetZ = tz + Math.sin(angle) * perchOffset;
+    e.targetY = ty + t * 4.0 * scale;
+    return true;
+  }
+
   private spawnInitialWoodpeckers() {
     const cap = getSpeciesCap('woodpecker', this.simQuality);
     const rw = this.world.getRiverWidth();
     for (let i = 0; i < cap; i++) {
       const e = this.woodpeckers[i];
-      const z = -50 + i * 38;
-      const rx = this.world.getRiverCenter(z);
-      const side = i % 2 === 0 ? 1 : -1;
-      const x = rx + side * (rw + 5.0);
       e.active = true;
-      e.x = x;
-      e.z = z;
-      e.y = this.world.getTerrainHeight(x, z) + 3.6;
-      e.homeX = x;
-      e.homeZ = z;
-      e.targetX = x;
-      e.targetZ = z;
-      e.yaw = side > 0 ? -Math.PI / 2 : Math.PI / 2;
       e.phase = this.rng() * Math.PI * 2;
       e.scale = 0.95;
-      e.state = 'drum';
-      e.stateTimer = 3 + this.rng() * 4;
+
+      if (this.pickWoodpeckerPerch(e)) {
+        e.x = e.targetX;
+        e.y = e.targetY;
+        e.z = e.targetZ;
+        e.yaw = Math.atan2(e.homeX - e.x, e.homeZ - e.z);
+        e.pitch = 0.0;
+        e.state = 'drum';
+        e.stateTimer = 3.5 + this.rng() * 4.5;
+      } else {
+        // Flora hasn't synced yet: glide near forest edge instead of drumming in mid-air
+        const z = -50 + i * 38;
+        const rx = this.world.getRiverCenter(z);
+        const side = i % 2 === 0 ? 1 : -1;
+        const x = rx + side * (rw + 5.0);
+        e.x = x;
+        e.z = z;
+        e.y = this.world.getTerrainHeight(x, z) + 3.6;
+        e.homeX = x;
+        e.homeZ = z;
+        e.targetX = x;
+        e.targetY = e.y;
+        e.targetZ = z;
+        e.yaw = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+        e.pitch = 0.05;
+        e.state = 'flit';
+        e.stateTimer = 0.1;
+      }
     }
   }
 
@@ -3589,17 +3644,34 @@ export class WildlifeEngine {
 
       e.phase += stepDt * 18.0;
       e.stateTimer -= stepDt;
+
+      // If trees just became available and we have no real trunk target yet, attach immediately
+      const unattached = Math.abs(e.homeX - e.targetX) < 1e-4 && Math.abs(e.homeZ - e.targetZ) < 1e-4;
+      if (unattached && this.pickWoodpeckerPerch(e)) {
+        e.x = e.targetX;
+        e.y = e.targetY;
+        e.z = e.targetZ;
+        e.yaw = Math.atan2(e.homeX - e.x, e.homeZ - e.z);
+        e.pitch = 0.0;
+        e.state = 'drum';
+        e.stateTimer = 3.5 + this.rng() * 4.5;
+      }
+
       if (e.stateTimer <= 0) {
-        if (e.state === 'drum' && this.treeCount > 0) {
-          const ti = Math.floor(this.rng() * this.treeCount) * 3;
-          e.targetX = this.treeCoords[ti] + 0.45;
-          e.targetZ = clamp(this.treeCoords[ti + 2], -78, 108);
-          e.targetY = this.treeCoords[ti + 1] + 3.2 + this.rng() * 1.6;
+        if (e.state === 'drum' && this.pickWoodpeckerPerch(e)) {
           e.state = 'flit';
-          e.stateTimer = 2.5;
+          e.stateTimer = 6.0;
+        } else if (e.state === 'flit') {
+          // Never switch to 'drum' in mid-air if we haven't reached the trunk; re-target instead
+          if (this.pickWoodpeckerPerch(e)) {
+            e.stateTimer = 6.0;
+          } else {
+            e.stateTimer = 2.0;
+          }
         } else {
-          e.state = 'drum';
-          e.stateTimer = 3.5 + this.rng() * 4.5;
+          // No trees available: stay gliding gently
+          e.state = 'flit';
+          e.stateTimer = 2.0;
         }
       }
 
@@ -3608,21 +3680,34 @@ export class WildlifeEngine {
         const dy = e.targetY - e.y;
         const dz = e.targetZ - e.z;
         const dSq = dx * dx + dz * dz;
-        if (dSq > 0.5) {
+        if (dSq > 0.25 || Math.abs(dy) > 0.35) {
           const d = Math.sqrt(dSq);
           const spd = SPECIES_CONFIGS.woodpecker.baseSpeed;
-          e.x += (dx / d) * spd * stepDt;
-          e.z += (dz / d) * spd * stepDt;
-          e.y += dy * Math.min(1, stepDt * 3.0) + Math.sin(e.phase * 0.5) * 0.08;
-          e.yaw = lerpAngle(e.yaw, Math.atan2(dx, dz), stepDt * 7.0);
+          if (d > 0.05) {
+            const step = Math.min(d, spd * stepDt);
+            e.x += (dx / d) * step;
+            e.z += (dz / d) * step;
+            e.yaw = lerpAngle(e.yaw, Math.atan2(dx, dz), stepDt * 7.0);
+          }
+          e.y += dy * Math.min(1, stepDt * 3.5) + Math.sin(e.phase * 0.5) * 0.04;
           e.pitch = 0.05;
-        } else {
+        } else if (this.treeCount > 0 && !unattached) {
+          // Arrived at actual trunk: snap cleanly to bark surface facing trunk center
+          e.x = e.targetX;
+          e.y = e.targetY;
+          e.z = e.targetZ;
+          e.yaw = Math.atan2(e.homeX - e.x, e.homeZ - e.z);
+          e.pitch = 0.0;
           e.state = 'drum';
           e.stateTimer = 4.0 + this.rng() * 4.0;
         }
+      } else if (this.treeCount > 0 && !unattached) {
+        // Locked on bark surface facing trunk center; rhythmic snag drumming nod
+        e.yaw = Math.atan2(e.homeX - e.x, e.homeZ - e.z);
+        e.pitch = Math.sin(e.phase) > 0.25 ? 0.32 : -0.06;
       } else {
-        // Rhythmic snag drumming nod!
-        e.pitch = Math.sin(e.phase) > 0.2 ? 0.35 : -0.05;
+        e.state = 'flit';
+        e.stateTimer = 1.0;
       }
       sanitizeEntity(e);
     }
