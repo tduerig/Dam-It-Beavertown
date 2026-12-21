@@ -31,19 +31,53 @@ const ActionButton = React.memo(({
 }) => {
   const setVirtualButton = useGameStore((state) => state.setVirtualButton);
   const pressedOpacity = useRef(new Animated.Value(0)).current;
+  const activeTouchIdRef = useRef<number | null>(null);
 
   const gesture = useMemo(() => {
+    const pressDown = () => {
+      pressedOpacity.setValue(1);
+      setVirtualButton(actionName, true);
+    };
+    const releaseUp = () => {
+      activeTouchIdRef.current = null;
+      pressedOpacity.setValue(0);
+      setVirtualButton(actionName, false);
+    };
+
     const pan = Gesture.Pan()
       .runOnJS(true)
+      .maxPointers(1)
       .minDistance(0)
       .shouldCancelWhenOutside(false)
+      .onTouchesDown((e) => {
+        if (activeTouchIdRef.current === null && e.changedTouches.length > 0) {
+          activeTouchIdRef.current = e.changedTouches[0].id;
+          pressDown();
+        }
+      })
+      .onTouchesUp((e) => {
+        if (
+          activeTouchIdRef.current !== null &&
+          e.changedTouches.some((t) => t.id === activeTouchIdRef.current)
+        ) {
+          releaseUp();
+        }
+      })
+      .onTouchesCancelled((e) => {
+        if (
+          activeTouchIdRef.current !== null &&
+          e.changedTouches.some((t) => t.id === activeTouchIdRef.current)
+        ) {
+          releaseUp();
+        }
+      })
       .onBegin(() => {
-        pressedOpacity.setValue(1);
-        setVirtualButton(actionName, true);
+        if (activeTouchIdRef.current === null) {
+          pressDown();
+        }
       })
       .onFinalize(() => {
-        pressedOpacity.setValue(0);
-        setVirtualButton(actionName, false);
+        releaseUp();
       });
 
     if (gestureRef) {
@@ -185,7 +219,7 @@ const MobileActionsOverlay = React.memo(({
       styles.mobileActionsRight,
       {
         right: (compact ? 18 : 40) + safeRight,
-        bottom: (compact ? 118 : 180) + safeBottom,
+        bottom: (compact ? 124 : 180) + safeBottom,
         gap: compact ? 8 : 12,
       },
     ]}
@@ -336,10 +370,16 @@ export function UI() {
   const leftStickX = useRef(new Animated.Value(0)).current;
   const leftStickY = useRef(new Animated.Value(0)).current;
   const leftStickOpacity = useRef(new Animated.Value(0.4)).current;
+  const leftTouchRef = useRef<{ id: number; anchorX: number; anchorY: number } | null>(null);
 
   const rightStickX = useRef(new Animated.Value(0)).current;
   const rightStickY = useRef(new Animated.Value(0)).current;
   const rightStickOpacity = useRef(new Animated.Value(0.4)).current;
+  const rightTouchRef = useRef<{ id: number; anchorX: number; anchorY: number } | null>(null);
+
+  // Keep layout compactness in a ref so memoized gesture objects keep stable handlerTags
+  const isShortLandscapeRef = useRef(isShortLandscape);
+  isShortLandscapeRef.current = isShortLandscape;
 
   const doubleTapTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -351,80 +391,191 @@ export function UI() {
     };
   }, []);
 
-  // Left side screen pan for Movement
-  const leftPan = useMemo(
-    () =>
-      Gesture.Pan()
-        .withRef(leftPanRef)
-        .simultaneousWithExternalGesture(
-          ...allMobileGestureRefs.filter((r) => r !== leftPanRef)
-        )
-        .hitSlop({ top: 20, bottom: 20, left: 20, right: 20 })
-        .minDistance(0)
-        .shouldCancelWhenOutside(false)
-        .runOnJS(true)
-        .onBegin(() => {
-          leftStickOpacity.setValue(0.9);
-        })
-        .onUpdate((e) => {
-          // Normalize to roughly -1 to 1 based on a 100px radius
-          const maxDist = 100;
-          let dx = e.translationX;
-          let dy = e.translationY;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist > maxDist) {
-            dx = (dx / dist) * maxDist;
-            dy = (dy / dist) * maxDist;
-          }
-          leftStickX.setValue(dx);
-          leftStickY.setValue(dy);
-          setVirtualJoystick(dx / maxDist, dy / maxDist);
-        })
-        .onFinalize(() => {
-          leftStickX.setValue(0);
-          leftStickY.setValue(0);
-          leftStickOpacity.setValue(0.4);
-          setVirtualJoystick(0, 0);
-        }),
-    [allMobileGestureRefs, leftStickOpacity, leftStickX, leftStickY, setVirtualJoystick]
-  );
+  // Reset all virtual controls whenever leaving 'playing' (prevents frozen sticks across pause/bird_ride)
+  useEffect(() => {
+    if (gameState !== 'playing') {
+      leftTouchRef.current = null;
+      rightTouchRef.current = null;
+      leftStickX.setValue(0);
+      leftStickY.setValue(0);
+      leftStickOpacity.setValue(0.4);
+      rightStickX.setValue(0);
+      rightStickY.setValue(0);
+      rightStickOpacity.setValue(0.4);
+      setVirtualJoystick(0, 0);
+      setVirtualCamera(0, 0);
+      setVirtualButton('jump', false);
+      setVirtualButton('crouch', false);
+      setVirtualButton('action1', false);
+      setVirtualButton('action2', false);
+      setVirtualButton('action3', false);
+    }
+  }, [
+    gameState,
+    leftStickOpacity,
+    leftStickX,
+    leftStickY,
+    rightStickOpacity,
+    rightStickX,
+    rightStickY,
+    setVirtualButton,
+    setVirtualCamera,
+    setVirtualJoystick,
+  ]);
 
-  // Right side screen pan for Camera
-  const rightPan = useMemo(
-    () =>
-      Gesture.Pan()
-        .withRef(rightPanRef)
-        .simultaneousWithExternalGesture(
-          ...allMobileGestureRefs.filter((r) => r !== rightPanRef)
-        )
-        .hitSlop({ top: 20, bottom: 20, left: 20, right: 20 })
-        .minDistance(0)
-        .shouldCancelWhenOutside(false)
-        .runOnJS(true)
-        .onBegin(() => {
+  // Left side screen pan for Movement (strict per-pointer-ID tracking avoids Android RNGH multi-pointer offset interference)
+  const leftPan = useMemo(() => {
+    const applyLeftDelta = (rawDx: number, rawDy: number) => {
+      const compact = isShortLandscapeRef.current;
+      const maxDist = compact ? 54 : 100;
+      const visualMax = compact ? 34 : 50;
+      let dx = rawDx;
+      let dy = rawDy;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > maxDist) {
+        dx = (dx / dist) * maxDist;
+        dy = (dy / dist) * maxDist;
+      }
+      const normX = dx / maxDist;
+      const normY = dy / maxDist;
+      leftStickX.setValue(normX * visualMax);
+      leftStickY.setValue(normY * visualMax);
+      setVirtualJoystick(normX, normY);
+    };
+
+    const resetLeft = () => {
+      leftTouchRef.current = null;
+      leftStickX.setValue(0);
+      leftStickY.setValue(0);
+      leftStickOpacity.setValue(0.4);
+      setVirtualJoystick(0, 0);
+    };
+
+    return Gesture.Pan()
+      .withRef(leftPanRef)
+      .simultaneousWithExternalGesture(
+        ...allMobileGestureRefs.filter((r) => r !== leftPanRef)
+      )
+      .maxPointers(1)
+      .hitSlop({ top: 8, bottom: 14, left: 16, right: 16 })
+      .minDistance(0)
+      .shouldCancelWhenOutside(false)
+      .runOnJS(true)
+      .onTouchesDown((e) => {
+        if (leftTouchRef.current === null && e.changedTouches.length > 0) {
+          const t = e.changedTouches[0];
+          leftTouchRef.current = { id: t.id, anchorX: t.x, anchorY: t.y };
+          leftStickOpacity.setValue(0.9);
+        }
+      })
+      .onTouchesMove((e) => {
+        const tracked = leftTouchRef.current;
+        if (!tracked) return;
+        const match = e.allTouches.find((t) => t.id === tracked.id);
+        if (!match) return;
+        applyLeftDelta(match.x - tracked.anchorX, match.y - tracked.anchorY);
+      })
+      .onTouchesUp((e) => {
+        const tracked = leftTouchRef.current;
+        if (tracked && e.changedTouches.some((t) => t.id === tracked.id)) {
+          resetLeft();
+        }
+      })
+      .onTouchesCancelled((e) => {
+        const tracked = leftTouchRef.current;
+        if (tracked && e.changedTouches.some((t) => t.id === tracked.id)) {
+          resetLeft();
+        }
+      })
+      .onBegin(() => {
+        leftStickOpacity.setValue(0.9);
+      })
+      .onUpdate((e) => {
+        // Fallback when raw touch events aren't fired (e.g. web mouse or unit tests)
+        if (leftTouchRef.current !== null) return;
+        applyLeftDelta(e.translationX, e.translationY);
+      })
+      .onFinalize(() => {
+        resetLeft();
+      });
+  }, [allMobileGestureRefs, leftStickOpacity, leftStickX, leftStickY, setVirtualJoystick]);
+
+  // Right side screen pan for Camera (strict per-pointer-ID tracking avoids Android RNGH multi-pointer offset interference)
+  const rightPan = useMemo(() => {
+    const applyRightDelta = (rawDx: number, rawDy: number) => {
+      const compact = isShortLandscapeRef.current;
+      const maxDist = compact ? 54 : 100;
+      const visualMax = compact ? 34 : 50;
+      let dx = rawDx;
+      let dy = rawDy;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > maxDist) {
+        dx = (dx / dist) * maxDist;
+        dy = (dy / dist) * maxDist;
+      }
+      const normX = dx / maxDist;
+      const normY = dy / maxDist;
+      rightStickX.setValue(normX * visualMax);
+      rightStickY.setValue(normY * visualMax);
+      setVirtualCamera(normX, normY);
+    };
+
+    const resetRight = () => {
+      rightTouchRef.current = null;
+      rightStickX.setValue(0);
+      rightStickY.setValue(0);
+      rightStickOpacity.setValue(0.4);
+      setVirtualCamera(0, 0);
+    };
+
+    return Gesture.Pan()
+      .withRef(rightPanRef)
+      .simultaneousWithExternalGesture(
+        ...allMobileGestureRefs.filter((r) => r !== rightPanRef)
+      )
+      .maxPointers(1)
+      .hitSlop({ top: 8, bottom: 14, left: 16, right: 16 })
+      .minDistance(0)
+      .shouldCancelWhenOutside(false)
+      .runOnJS(true)
+      .onTouchesDown((e) => {
+        if (rightTouchRef.current === null && e.changedTouches.length > 0) {
+          const t = e.changedTouches[0];
+          rightTouchRef.current = { id: t.id, anchorX: t.x, anchorY: t.y };
           rightStickOpacity.setValue(0.9);
-        })
-        .onUpdate((e) => {
-          const maxDist = 100;
-          let dx = e.translationX;
-          let dy = e.translationY;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist > maxDist) {
-            dx = (dx / dist) * maxDist;
-            dy = (dy / dist) * maxDist;
-          }
-          rightStickX.setValue(dx);
-          rightStickY.setValue(dy);
-          setVirtualCamera(dx / maxDist, dy / maxDist);
-        })
-        .onFinalize(() => {
-          rightStickX.setValue(0);
-          rightStickY.setValue(0);
-          rightStickOpacity.setValue(0.4);
-          setVirtualCamera(0, 0);
-        }),
-    [allMobileGestureRefs, rightStickOpacity, rightStickX, rightStickY, setVirtualCamera]
-  );
+        }
+      })
+      .onTouchesMove((e) => {
+        const tracked = rightTouchRef.current;
+        if (!tracked) return;
+        const match = e.allTouches.find((t) => t.id === tracked.id);
+        if (!match) return;
+        applyRightDelta(match.x - tracked.anchorX, match.y - tracked.anchorY);
+      })
+      .onTouchesUp((e) => {
+        const tracked = rightTouchRef.current;
+        if (tracked && e.changedTouches.some((t) => t.id === tracked.id)) {
+          resetRight();
+        }
+      })
+      .onTouchesCancelled((e) => {
+        const tracked = rightTouchRef.current;
+        if (tracked && e.changedTouches.some((t) => t.id === tracked.id)) {
+          resetRight();
+        }
+      })
+      .onBegin(() => {
+        rightStickOpacity.setValue(0.9);
+      })
+      .onUpdate((e) => {
+        // Fallback when raw touch events aren't fired (e.g. web mouse or unit tests)
+        if (rightTouchRef.current !== null) return;
+        applyRightDelta(e.translationX, e.translationY);
+      })
+      .onFinalize(() => {
+        resetRight();
+      });
+  }, [allMobileGestureRefs, rightStickOpacity, rightStickX, rightStickY, setVirtualCamera]);
 
   // Tap for jumping like a dolphin
   const doubleTapJump = useMemo(
@@ -436,6 +587,7 @@ export function UI() {
         )
         .runOnJS(true)
         .numberOfTaps(2)
+        .maxDuration(250)
         .onStart(() => {
           if (doubleTapTimeoutRef.current) {
             clearTimeout(doubleTapTimeoutRef.current);

@@ -44,8 +44,30 @@ jest.mock('lucide-react-native', () => {
     FolderOpen: MockIcon,
     Leaf: MockIcon,
     Bot: MockIcon,
+    Bird: MockIcon,
     Sun: MockIcon,
     Moon: MockIcon,
+  };
+});
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+  SafeAreaProvider: ({ children }: any) => children,
+}));
+
+jest.mock('./WatershedNewsOverlay', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    WatershedNewsOverlay: () => React.createElement(View, { testID: 'watershed-news-overlay' }),
+  };
+});
+
+jest.mock('./BirdRideOverlay', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    BirdRideOverlay: () => React.createElement(View, { testID: 'bird-ride-overlay' }),
   };
 });
 
@@ -256,5 +278,74 @@ describe('Mobile Multitouch HUD Gestures (iOS / Android / Web)', () => {
     const afterIds = afterGestures.map((g) => g.handlers.gestureId);
 
     expect(afterIds).toEqual(initialIds);
+  });
+
+  it('isolates dual joysticks by exact touch.id on Android without cross-pointer interference or frozen angles', () => {
+    const { UNSAFE_queryAllByProps } = render(<UI />);
+    const gestures: any[] = [];
+    for (const node of UNSAFE_queryAllByProps({})) {
+      if (node.props && node.props.gesture && typeof node.props.gesture.toGestureArray === 'function') {
+        for (const g of node.props.gesture.toGestureArray()) {
+          if (!gestures.includes(g)) gestures.push(g);
+        }
+      }
+    }
+
+    const [, leftPan, rightPan] = gestures;
+    expect(leftPan.config.maxPointers).toBe(1);
+    expect(rightPan.config.maxPointers).toBe(1);
+
+    // 1. Finger 0 anchors on Left Joystick at (60, 60) and drags left/up to (20, 10) -> (-0.4, -0.5)
+    act(() => {
+      leftPan.handlers.onTouchesDown?.({ changedTouches: [{ id: 0, x: 60, y: 60 }], allTouches: [{ id: 0, x: 60, y: 60 }] } as any);
+      leftPan.handlers.onTouchesMove?.({
+        changedTouches: [{ id: 0, x: 20, y: 10 }],
+        allTouches: [{ id: 0, x: 20, y: 10 }],
+      } as any);
+    });
+    expect(useGameStore.getState().virtualJoystick).toEqual({ x: -0.4, y: -0.5 });
+
+    // 2. Finger 1 anchors on Right Joystick at (60, 60) and drags right/down to (110, 80) -> (+0.5, +0.2)
+    act(() => {
+      rightPan.handlers.onTouchesDown?.({ changedTouches: [{ id: 1, x: 60, y: 60 }], allTouches: [{ id: 1, x: 60, y: 60 }] } as any);
+      rightPan.handlers.onTouchesMove?.({
+        changedTouches: [{ id: 1, x: 110, y: 80 }],
+        allTouches: [{ id: 1, x: 110, y: 80 }],
+      } as any);
+    });
+    expect(useGameStore.getState().virtualCamera).toEqual({ x: 0.5, y: 0.2 });
+    expect(useGameStore.getState().virtualJoystick).toEqual({ x: -0.4, y: -0.5 });
+
+    // 3. Stray pointer (id: 2) enters & lifts on Left Joystick + stale Pan onUpdate fires -> Left Joystick MUST NOT jump or reset!
+    act(() => {
+      leftPan.handlers.onTouchesDown?.({
+        changedTouches: [{ id: 2, x: 95, y: 95 }],
+        allTouches: [{ id: 0, x: 20, y: 10 }, { id: 2, x: 95, y: 95 }],
+      } as any);
+      leftPan.handlers.onUpdate?.({ translationX: 99, translationY: 99 } as any);
+      leftPan.handlers.onTouchesUp?.({
+        changedTouches: [{ id: 2, x: 95, y: 95 }],
+        allTouches: [{ id: 0, x: 20, y: 10 }],
+      } as any);
+    });
+    expect(useGameStore.getState().virtualJoystick).toEqual({ x: -0.4, y: -0.5 });
+    expect(useGameStore.getState().virtualCamera).toEqual({ x: 0.5, y: 0.2 });
+
+    // 4. Finger 0 lifts -> Left Joystick resets immediately while Right Joystick remains active on Finger 1
+    act(() => {
+      leftPan.handlers.onTouchesUp?.({
+        changedTouches: [{ id: 0, x: 20, y: 10 }],
+        allTouches: [],
+      } as any);
+    });
+    expect(useGameStore.getState().virtualJoystick).toEqual({ x: 0, y: 0 });
+    expect(useGameStore.getState().virtualCamera).toEqual({ x: 0.5, y: 0.2 });
+
+    // 5. Leaving 'playing' (e.g. pause or bird_ride) resets any held joystick cleanly
+    act(() => {
+      useGameStore.setState({ gameState: 'paused' });
+    });
+    expect(useGameStore.getState().virtualCamera).toEqual({ x: 0, y: 0 });
+    expect(useGameStore.getState().virtualJoystick).toEqual({ x: 0, y: 0 });
   });
 });
