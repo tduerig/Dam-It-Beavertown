@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.beaversdamit.app",
-      "versionCode": 19,
+      "versionCode": 20,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png"
